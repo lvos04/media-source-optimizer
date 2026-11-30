@@ -1,5 +1,9 @@
 name: Broncontroles
 on:
+  push:
+    branches: [main, "ccr-*"]
+    tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 permissions:

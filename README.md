@@ -80,7 +80,7 @@ vervolgens de bronbranch van `leon/ai-server-manager` op Forgejo. CI gebruikt he
 `BRON_LEESTOKEN`. Lokaal leest het script dezelfde omgevingsvariabele of het bestand
 `forgejo/token` in de gebruikersconfiguratie.
 
-De handmatige Forgejo-workflow `broncontroles.yaml` haalt de vastgezette validatorcommit op voor de job
+De Forgejo-workflow `broncontroles.yaml` draait bij push (`main`, `ccr-*`, tags `v*`), bij pull request en handmatig (`workflow_dispatch`). Hij haalt de vastgezette validatorcommit op voor de job
 `manifest`. De job `bronvergelijking` vergelijkt het platformcontract en Peil met hun broncommits
 en de bronbranch. Voor deze twee privé-checkouts gebruikt de workflow het Actions-secret
 `BRON_LEESTOKEN` met leestoegang tot `leon/appstore-en-fork` en `leon/ai-server-manager`.

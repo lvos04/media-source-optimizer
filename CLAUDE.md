@@ -52,3 +52,17 @@ compose). Via `.lokaal/stackslot nice -n 10 <cmd>`. Ruff en `bronkopie.py contro
 - `make down` en de teststack ruimen alleen eigen compose-projecten op; gebruik nooit prune.
 - Tests en standaardwaarden verwijzen naar een gepubliceerde MediaGuard-image met oud registeradres (risico X3 in het overzicht).
 - Niets op een echte NAS of mediaserver gevalideerd.
+
+## CI (Forgejo, sinds de CI-belastingronde)
+
+- **Snelle set** bij elke push op `ccr-*`: `python` (ruff, kopieën, pytest met PostgreSQL), `web` en de
+  MediaGuard-contracttest `mediaguard_contract`, plus `broncontroles.yaml` (bronvergelijking, manifest).
+- **Volledige set** (ook `images`, `allinone`, `stack`, `e2e`) alleen bij een pull request, een push naar `main` of
+  `hotfix-*`, een tag en `workflow_dispatch`. `release.yaml` is ongewijzigd.
+- Een push die alleen `.lokaal/**`, de notities in de hoofdmap (`CLAUDE.md`, `README.md`, `CHANGELOG.md`, ...) of
+  `docs/dev`, `docs/adr`, `docs/runbooks` raakt, start geen run. Andere docs (o.a. `docs/platform-v2`, `docs/*.md`,
+  `deploy/truenas/*.md`, `design/`) worden door tests gelezen en starten wel een run.
+- **Afvinkroute:** definitief afvinken op ccr vereist een groene run met de volledige set: `ci.sh start
+  media-source-optimizer ccr-c133d7a0-kuz1cv ci.yaml` en daarna `VOLLEDIG=1 ci.sh wacht media-source-optimizer
+  <getoonde tip-sha>`, of de groene PR. Nooit `release.yaml` handmatig starten. Een groene ccr-push bewijst alleen de snelle set.
+- **`[skip ci]`** alleen bij commits zonder code- of configwijziging (geen bron, test, workflow, manifest, pin of script).

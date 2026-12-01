@@ -104,13 +104,86 @@ def test_ci_start_ook_bij_push_op_werkbranch() -> None:
     assert ci_fouten(CI.read_text(encoding="utf-8")) == []
 
 
-@pytest.mark.parametrize("pad", [CI, ROOT / ".forgejo/workflows/ci.yaml"])
-def test_twee_commits_op_dezelfde_branch_behouden_hun_ci_run(pad) -> None:
-    blok = pad.read_text().split("\nconcurrency:\n", 1)[1].split("\njobs:\n", 1)[0]
+def test_twee_commits_op_dezelfde_branch_behouden_hun_ci_run() -> None:
+    """Alleen de GitHub-spiegel; de Forgejo-CI volgt het CI-belastingontwerp (zie de tests hieronder)."""
+    blok = CI.read_text().split("\nconcurrency:\n", 1)[1].split("\njobs:\n", 1)[0]
     groep = re.search(r"^  group: (.+)$", blok, re.MULTILINE)[1]
     groepen = {groep.replace("${{ github.sha }}", sha) for sha in ("a" * 40, "b" * 40)}
     assert len(groepen) == 2
     assert "  cancel-in-progress: false" in blok.splitlines()
+
+
+
+# --- Forgejo: volledige set op PR/main/hotfix-*/tags/handmatig, snelle set op ccr- en taakbranches ---------------
+
+FORGEJO_CI = ROOT / ".forgejo/workflows/ci.yaml"
+VOLLEDIGE_SET = ("if: github.event_name != 'push' || github.ref == 'refs/heads/main' || "
+                 "startsWith(github.ref, 'refs/heads/hotfix-') || startsWith(github.ref, 'refs/tags/')")
+ZWAAR = {"images", "allinone", "stack", "e2e"}
+# De contracttest met MediaGuard blijft bij elke push verplicht.
+SNEL = {"python", "web", "mediaguard_contract"}
+
+
+def forgejo_ci_fouten(tekst: str) -> list[str]:
+    fouten: list[str] = []
+    blok = tekst.split("\nconcurrency:\n", 1)[1].split("\njobs:\n", 1)[0].splitlines()
+    group = ("  group: ${{ github.workflow }}-${{ github.event_name }}-"
+             "${{ github.event.pull_request.number || github.ref }}")
+    if group not in blok:
+        fouten.append("concurrency.group zonder event of PR/ref")
+    annuleer = next((r for r in blok if r.startswith("  cancel-in-progress: ")), "")
+    for deel in ("github.event_name != 'workflow_dispatch'", "!startsWith(github.ref, 'refs/tags/')",
+                 "github.ref != 'refs/heads/main'", "!startsWith(github.ref, 'refs/heads/hotfix-')"):
+        if deel not in annuleer:
+            fouten.append(f"cancel-in-progress mist {deel}")
+    if "||" in annuleer:
+        fouten.append("cancel-in-progress mag alleen met && combineren")
+    jobs = tekst.split("\njobs:\n", 1)[1]
+    namen = set(re.findall(r"^  ([\w-]+):$", jobs, re.MULTILINE))
+    if namen != ZWAAR | SNEL:
+        fouten.append(f"onverwachte jobs: {sorted(namen ^ (ZWAAR | SNEL))}")
+    for naam in sorted(namen & (ZWAAR | SNEL)):
+        kop = job(jobs, naam).split("    steps:", 1)[0]
+        voorwaarden = [r.strip() for r in kop.splitlines() if r.startswith("    if:")]
+        if naam in ZWAAR and voorwaarden != [VOLLEDIGE_SET]:
+            fouten.append(f"{naam}: zware job zonder de voorwaarde van de volledige set")
+        if naam in SNEL and voorwaarden:
+            fouten.append(f"{naam}: snelle job moet altijd draaien")
+        nodig = re.search(r"^    needs: \[(.*)\]$", kop, re.MULTILINE)
+        for dep in (d.strip() for d in nodig[1].split(",")) if nodig else ():
+            # Een snelle job mag niet van een zware afhangen (op ccr overgeslagen); een zware job alleen van jobs
+            # die in de volledige set draaien.
+            if naam in SNEL or dep not in ZWAAR | SNEL:
+                fouten.append(f"{naam}: needs {dep} draait niet altijd mee")
+    return fouten
+
+
+def test_forgejo_ci_volledige_set_en_annuleren() -> None:
+    assert forgejo_ci_fouten(FORGEJO_CI.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize(("oud", "nieuw", "fout"), [
+    ("    " + VOLLEDIGE_SET + "\n    runs-on: ubuntu-24.04\n    timeout-minutes: 40\n    needs: [python, images]",
+     "    runs-on: ubuntu-24.04\n    timeout-minutes: 40\n    needs: [python, images]", "stack: zware job"),
+    ("needs: [web, images]", "needs: [web, images, onbekend]", "needs onbekend"),
+    ("  mediaguard_contract:\n", "  mediaguard_contract:\n    " + VOLLEDIGE_SET + "\n", "mediaguard_contract: snelle"),
+    ("github.event_name != 'workflow_dispatch' && ", "", "workflow_dispatch"),
+    ("github.ref != 'refs/heads/main' &&", "github.ref != 'refs/heads/main' ||", "alleen met &&"),
+])
+def test_forgejo_ci_fout_wordt_gezien(oud: str, nieuw: str, fout: str) -> None:
+    tekst = FORGEJO_CI.read_text(encoding="utf-8")
+    assert oud in tekst
+    assert any(fout in f for f in forgejo_ci_fouten(tekst.replace(oud, nieuw, 1))), fout
+
+
+@pytest.mark.parametrize("pad", [FORGEJO_CI, ROOT / ".forgejo/workflows/broncontroles.yaml"])
+def test_forgejo_padfilter_sluit_geen_getoetste_bestanden_uit(pad) -> None:
+    tekst = pad.read_text(encoding="utf-8")
+    assert "  workflow_dispatch:\n" in tekst
+    blok = "\n".join(on_blok(tekst))
+    for getoetst in ("docs/platform-v2", "docs/openapi", "docs/*", "docs/**", "**/*.md", "*.md", "deploy/", "design/",
+                     "apps/", ".forgejo", ".github", "release/", "tests/"):
+        assert f'"{getoetst}' not in blok, getoetst
 
 
 def test_ci_publiceert_bij_geen_enkele_gebeurtenis() -> None:

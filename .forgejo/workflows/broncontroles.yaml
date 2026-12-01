@@ -1,13 +1,43 @@
 name: Broncontroles
 on:
   push:
-    branches: [main, "ccr-*"]
+    branches: [main, "hotfix-*", "ccr-*"]
     tags: ["v*"]
+    paths-ignore:
+      - ".lokaal/**"
+      - "CLAUDE.md"
+      - "AGENTS.md"
+      - "CHANGELOG.md"
+      - "README.md"
+      - "TEST_RESULTS.md"
+      - "SECURITY.md"
+      - "ARCHITECTURE.md"
+      - "INTEGRATION_MEDIAGUARD.md"
+      - "docs/dev/**"
+      - "docs/adr/**"
+      - "docs/runbooks/**"
   pull_request:
+    paths-ignore:
+      - ".lokaal/**"
+      - "CLAUDE.md"
+      - "AGENTS.md"
+      - "CHANGELOG.md"
+      - "README.md"
+      - "TEST_RESULTS.md"
+      - "SECURITY.md"
+      - "ARCHITECTURE.md"
+      - "INTEGRATION_MEDIAGUARD.md"
+      - "docs/dev/**"
+      - "docs/adr/**"
+      - "docs/runbooks/**"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' && !startsWith(github.ref, 'refs/tags/') && github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/hotfix-') }}
 
 jobs:
   bronvergelijking:

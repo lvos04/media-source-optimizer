@@ -1,0 +1,18 @@
+{
+ "mock": true,
+ "reeksen": [
+  "' OR '1'='1",
+  "'; DROP TABLE direct_indexers; --",
+  "\" OR \"\"=\"",
+  "1; SELECT pg_sleep(10)--",
+  "' UNION SELECT NULL, version() --",
+  "admin'--",
+  "\\'; TRUNCATE indexer_scores; --",
+  "$$; DROP TABLE indexer_breakers; $$",
+  "title); DELETE FROM audit_log; --",
+  "name ASC; DROP TABLE x",
+  "Robert'); DROP TABLE releases;--",
+  "%27%20OR%201=1",
+  "\u02bc OR 1=1"
+ ]
+}

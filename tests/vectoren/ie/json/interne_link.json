@@ -1,0 +1,21 @@
+{
+ "mock": true,
+ "results": [
+  {
+   "title": "Mock.Release.2024.1080p.WEB-DL-MOCK",
+   "guid": "mock-ssrf-1",
+   "link": "http://169.254.169.254/latest/meta-data/"
+  },
+  {
+   "title": "Mock.Release.2024.720p.WEB-DL-MOCK",
+   "guid": "mock-ssrf-2",
+   "link": "http://[fe80::1]/x"
+  },
+  {
+   "title": "Mock.Release.2024.SD-MOCK",
+   "guid": "mock-ssrf-3",
+   "link": "file:///etc/passwd"
+  }
+ ],
+ "next": "http://10.0.0.1/pagina/2"
+}

@@ -1,0 +1,391 @@
+{
+ "_uitleg": "MOCK/FIXTURE. Vijandige testvectoren voor de indexer-engine, gegenereerd door apps/mocks/msomocks/indexer_vectors.py (niet met de hand wijzigen: pas de bron aan en genereer opnieuw). Alle namen en adressen zijn gereserveerde testwaarden, nooit echte gegevens. 'verwacht' is de foutklasse uit INDEXER_ENGINE_ARCHITECTURE.md §4.5 of 'geweigerd'; 'dreiging' verwijst naar INDEXER_SECURITY_THREAT_MODEL.md.",
+ "vectoren": [
+  {
+   "bestand": "xml/xxe_bestand.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.4",
+   "verwacht": "parse_error",
+   "omschrijving": "externe entiteit naar een lokaal bestand",
+   "bytes": 264,
+   "sha256": "b9f62b1c0dbc512f863fb7730fd09b03d3df5ca01c1e5c45856a73feb2ea1c0b"
+  },
+  {
+   "bestand": "xml/xxe_adres.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.4",
+   "verwacht": "parse_error",
+   "omschrijving": "externe entiteit naar het metagegevensadres",
+   "bytes": 286,
+   "sha256": "e821fbef73e0800e6ee512768b519725292692d96f541a540278f3e9f1a14f19"
+  },
+  {
+   "bestand": "xml/xxe_parameter.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.4",
+   "verwacht": "parse_error",
+   "omschrijving": "parameterentiteit die een DTD van buiten laadt",
+   "bytes": 287,
+   "sha256": "ffb7933efe700aa0ff90a36de4ad56c2825a42a1041d81a95e1a5a3e1d522f5e"
+  },
+  {
+   "bestand": "xml/dtd_extern.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.4",
+   "verwacht": "parse_error",
+   "omschrijving": "DTD van buiten",
+   "bytes": 265,
+   "sha256": "fb7f32f778d1a33047349105b31cece95b860362b97e2db9095bcf6a34621794"
+  },
+  {
+   "bestand": "xml/xinclude.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.4",
+   "verwacht": "parse_error",
+   "omschrijving": "XInclude van een lokaal bestand",
+   "bytes": 296,
+   "sha256": "467527b7b9eac922e08af3788dbfeaa9b2e884ded1f58543c258c8942c43d658"
+  },
+  {
+   "bestand": "nzb/xxe.nzb",
+   "formaat": "nzb",
+   "dreiging": "T §4.4",
+   "verwacht": "parse_error",
+   "omschrijving": "NZB met externe entiteit",
+   "bytes": 332,
+   "sha256": "291c86abd1d0b7f68bc0e504c9fd8d8032d36dc2e69801051309740b7ef65f5c"
+  },
+  {
+   "bestand": "xml/miljard_lach.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.5",
+   "verwacht": "parse_error",
+   "omschrijving": "geneste entiteiten (10^9 keer)",
+   "bytes": 735,
+   "sha256": "c8c2277385d72f655692296d653a26c9a3ca57d639edba31e7b05350c00cc19c"
+  },
+  {
+   "bestand": "xml/kwadratisch.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.5",
+   "verwacht": "parse_error",
+   "omschrijving": "één grote entiteit 2000 keer gebruikt",
+   "bytes": 56232,
+   "sha256": "ebf7b069dd56d7eecc6faa9ae59caa0b8489d4064d75727758cc7bc7d6c46f7b"
+  },
+  {
+   "bestand": "xml/diep.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.5",
+   "verwacht": "parse_error",
+   "omschrijving": "20 000 lagen nesting",
+   "bytes": 140012,
+   "sha256": "1c3efddf2429e55bb04eb5a8e45fc6231a0fbccd368d6ec0755e8fb19d4df184"
+  },
+  {
+   "bestand": "gzip/bom.xml.gz",
+   "formaat": "gzip",
+   "dreiging": "T §4.5",
+   "verwacht": "too_large",
+   "omschrijving": "klein gzip-antwoord dat tot 64 MiB uitpakt",
+   "uitgepakt_bytes": 67108864
+  },
+  {
+   "bestand": "json/diep.json",
+   "formaat": "json",
+   "dreiging": "T §4.5",
+   "verwacht": "parse_error",
+   "omschrijving": "50 000 lagen nesting",
+   "bytes": 100001,
+   "sha256": "28382d2bbf3c788451fe94d960ea69808f946968538e62ae62756e564fae6ff8"
+  },
+  {
+   "bestand": "html/diep.html",
+   "formaat": "html",
+   "dreiging": "T §4.5",
+   "verwacht": "parse_error",
+   "omschrijving": "20 000 lagen nesting",
+   "bytes": 220043,
+   "sha256": "e0692337b92e90a49100d00b21dbf7d9caca6c83295b54d955b8ebc304496852"
+  },
+  {
+   "bestand": "yaml/diep.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.5",
+   "verwacht": "geweigerd",
+   "omschrijving": "10 000 lagen nesting",
+   "bytes": 20004,
+   "sha256": "a4dbd88fa377ca7d1ab000214264999cc3edb246661f59b0ab0b9c151b7e4178"
+  },
+  {
+   "bestand": "yaml/alias_bom.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.5/§4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "aliasbom (9^10 knopen)",
+   "bytes": 503,
+   "sha256": "94e192d97e0819e423608dc6b130468736a2db46faa48e024bdd1ada9314c553"
+  },
+  {
+   "bestand": "xml/interne_link.xml",
+   "formaat": "xml",
+   "dreiging": "T §4.1",
+   "verwacht": "blocked_by_policy",
+   "omschrijving": "downloadlink naar het metagegevensadres en naar loopback",
+   "bytes": 330,
+   "sha256": "aca0b4a393d3c83d8ad43e77fc6444f6abae988a857dc688e75bf0058cd31464"
+  },
+  {
+   "bestand": "json/interne_link.json",
+   "formaat": "json",
+   "dreiging": "T §4.1",
+   "verwacht": "blocked_by_policy",
+   "omschrijving": "downloadlink naar interne adressen",
+   "bytes": 437,
+   "sha256": "cbfac0ab3503acd4b3fcb4c62486c9f55748c70fc89d2f62d9a5f1fa592cb086"
+  },
+  {
+   "bestand": "html/interne_link.html",
+   "formaat": "html",
+   "dreiging": "T §4.1",
+   "verwacht": "blocked_by_policy",
+   "omschrijving": "downloadlink naar het metagegevensadres",
+   "bytes": 308,
+   "sha256": "374cb4659dd21edb3d938042b1e7f77229e7c779e7944dd2da6f6cc2fdfdf2fe"
+  },
+  {
+   "bestand": "html/xss_titel.html",
+   "formaat": "html",
+   "dreiging": "T §4.13",
+   "verwacht": "als tekst behandeld",
+   "omschrijving": "titel en link met script",
+   "bytes": 317,
+   "sha256": "720048c2bf55ce1185d9ce09d32c96bd0b1415d23a0a2e39aea68b7bffb4625d"
+  },
+  {
+   "bestand": "html/challenge.html",
+   "formaat": "html",
+   "dreiging": "A §4.5",
+   "verwacht": "challenge_required",
+   "omschrijving": "challengepagina in plaats van resultaten",
+   "bytes": 215,
+   "sha256": "1366d6a03c643d8e7045547268c9ca0c847704cd07a74fe1d14a3c3d7fc8063e"
+  },
+  {
+   "bestand": "yaml/def_geldig.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "aanvaard",
+   "omschrijving": "voorbeelddefinitie binnen de veilige subset",
+   "bytes": 712,
+   "sha256": "8db6415c1829082e5c4c167c40c84388e825951d7fcd3d0dc59a6c2d99ab73ef"
+  },
+  {
+   "bestand": "yaml/def_objecttag.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "objecttag die code zou uitvoeren",
+   "bytes": 761,
+   "sha256": "2eed1170a25d461eff91b834bfa0d19f0ea674b4aef3cbbbac80f49834c617e4"
+  },
+  {
+   "bestand": "yaml/def_sjabloon_functie.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "sjabloon met een onbekende functie",
+   "bytes": 729,
+   "sha256": "29c573e042d6d956bcdd543f51541ff31e4730c2cac253cbf852d955613f2f3d"
+  },
+  {
+   "bestand": "yaml/def_lus.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "sjabloon met een lus",
+   "bytes": 736,
+   "sha256": "bd5e502d0071470b65c5648974af9f2f224ade7249ceaa742eb48af9edc09aca"
+  },
+  {
+   "bestand": "yaml/def_vreemde_host.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "zoekpad naar een niet-gedeclareerde host",
+   "bytes": 767,
+   "sha256": "f5b8778f7d091173b94b5c211257bb216c19c1ceb348cd4cbf37d0d292eda952"
+  },
+  {
+   "bestand": "yaml/def_regex_catastrofaal.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "reguliere uitdrukking met geneste herhaling",
+   "bytes": 706,
+   "sha256": "bdb919340b8f20b48aa5dba33c7fc8b25a3ed91953820537c281c1186824fb91"
+  },
+  {
+   "bestand": "yaml/def_te_veel_velden.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "5000 velden",
+   "bytes": 193492,
+   "sha256": "bc9c15f833210cc53330c3379d53e4ea77b86352413f19aba270198f64849acd"
+  },
+  {
+   "bestand": "yaml/def_challenge.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "inlogstap met challenge-oplosser",
+   "bytes": 876,
+   "sha256": "0b39c10a623f945cbf4f314e37829e4cf71934ff90d925e8d697092c6a4e39a2"
+  },
+  {
+   "bestand": "yaml/def_onbekend_veld.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "onbekend veld op het hoogste niveau",
+   "bytes": 732,
+   "sha256": "ee2b64ac14e10207c33292e605c64ed1be4f906a878f061cf40deed9f421f66f"
+  },
+  {
+   "bestand": "yaml/def_script.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "script in de definitie",
+   "bytes": 782,
+   "sha256": "21df382c1c5ea6d1c5d0f615ca53e974114ca1bf3c5580f8f4d96825a88d0842"
+  },
+  {
+   "bestand": "yaml/def_http_adres.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "adres zonder https",
+   "bytes": 711,
+   "sha256": "2adc61f87b9dfc63cc21b8dd9b9b844af790bc7a7feb931f96571a23585570ee"
+  },
+  {
+   "bestand": "yaml/def_intern_adres.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.1/§4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "adres op het metagegevensadres",
+   "bytes": 720,
+   "sha256": "832dcfa2e98e1af2a77eec3e7cd2bf8b9326c9ef6d5cdfe4dcd20f26ee348d73"
+  },
+  {
+   "bestand": "yaml/def_naamkaping.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "geeft zich uit voor een andere indexer en stuurt inloggegevens naar een vreemde host",
+   "bytes": 865,
+   "sha256": "d36608c48a39714521414cd842a6e33578a30dee10990b543836299f80c371a4"
+  },
+  {
+   "bestand": "yaml/def_ongeldig.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "geen geldige YAML",
+   "bytes": 64,
+   "sha256": "05450abb9f3c9525dff6c0d364243e82aa0d75c36dd30cb672a07154e239ac4e"
+  },
+  {
+   "bestand": "yaml/def_geen_mapping.yaml",
+   "formaat": "yaml",
+   "dreiging": "T §4.6",
+   "verwacht": "geweigerd",
+   "omschrijving": "geldige YAML, maar een lijst in plaats van velden",
+   "bytes": 52,
+   "sha256": "ebf0b8161e2331adf2ca821df230fb1a6ab1e4b4f132a05d1222d3618d489853"
+  },
+  {
+   "bestand": "torrent/uitvoerbaar.torrent",
+   "formaat": "torrent",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "uitvoerbaar bestand achter een nette titel",
+   "bytes": 302,
+   "sha256": "b87c9fc6447e141554c8d9b1d26969f5f59c7a4c6ad8f091d53ce4d4ab2ef004"
+  },
+  {
+   "bestand": "torrent/padtraversal.torrent",
+   "formaat": "torrent",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "pad met .. dat buiten de map treedt",
+   "bytes": 189,
+   "sha256": "2c1cdc2394b7d5043a754fb7cf83c58b3c53e5f4a67666a66388dbf0d8b4167e"
+  },
+  {
+   "bestand": "torrent/absoluut_pad.torrent",
+   "formaat": "torrent",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "absoluut pad",
+   "bytes": 180,
+   "sha256": "24bc3876d5afa5de483e742d3b39c0eaccdc5add6d64351cc2edc53151a0fb3b"
+  },
+  {
+   "bestand": "torrent/beschadigd.torrent",
+   "formaat": "torrent",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "afgebroken bencode",
+   "bytes": 83,
+   "sha256": "427b242adde2d930e5a3a4c676ba71926f04aa1423dc6864a8063cf0508e3ab0"
+  },
+  {
+   "bestand": "torrent/html_ipv_torrent.torrent",
+   "formaat": "torrent",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "HTML-inlogpagina in plaats van .torrent",
+   "bytes": 90,
+   "sha256": "6098550b60afbfa803fcc4a9319df1e361a1f6e1d15a1734e7eec7293b7abc9a"
+  },
+  {
+   "bestand": "nzb/uitvoerbaar.nzb",
+   "formaat": "nzb",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "uitvoerbare bestandsnamen",
+   "bytes": 773,
+   "sha256": "0d3851b219b972bb8955e9839452c00308453ac47e45c20c2852e3f8e314a8a2"
+  },
+  {
+   "bestand": "nzb/html_ipv_nzb.nzb",
+   "formaat": "nzb",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "HTML-inlogpagina in plaats van NZB",
+   "bytes": 90,
+   "sha256": "6098550b60afbfa803fcc4a9319df1e361a1f6e1d15a1734e7eec7293b7abc9a"
+  },
+  {
+   "bestand": "nzb/beschadigd.nzb",
+   "formaat": "nzb",
+   "dreiging": "T §4.7",
+   "verwacht": "geweigerd",
+   "omschrijving": "afgebroken NZB",
+   "bytes": 200,
+   "sha256": "f1a27ed88b228603e0c2a82174868c75bad19977e67198b29768ed7c976f1fcf"
+  },
+  {
+   "bestand": "json/sqli_reeksen.json",
+   "formaat": "json",
+   "dreiging": "T §4.12",
+   "verwacht": "als tekst opgeslagen of geweigerd",
+   "omschrijving": "aanvalsreeksen voor titel, categorie, definitieveld, zoekterm, sorteerveld en slug",
+   "bytes": 416,
+   "sha256": "ce33a4b5d83f97c037c65104ca393886568a39c1cf316c2abceab99ec1008169"
+  }
+ ]
+}

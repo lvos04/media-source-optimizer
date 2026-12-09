@@ -4,6 +4,36 @@ Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies 
 
 ## [1.6.1] — in voorbereiding
 
+### Eigen indexer-engine als vervanging van Prowlarr (branch `feat/prowlarr-vervanging`, Bezig)
+Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat niet gevalideerd is:
+`IMPLEMENTATION_CHECKLIST.md`, `TEST_RESULTS.md` §0f.
+
+- **Indexer-engine:** eigen adapters voor Newznab, Torznab, Spotweb, RSS, JSON, XML en definities; veilige
+  ophaallaag (adrescontrole, grenzen, doorverwijzingen), limiter en stroomonderbreker (migratie 0700).
+- **Definities:** veilige subset met eigen ontleder en bijwerkbeheer met proefstand en terugval (0710). Er zijn
+  geen definities meegeleverd.
+- **Ontdekking:** vertrouwde catalogus met acht toegangsklassen en "Wacht op jou" (0720). De meegeleverde
+  catalogus is leeg; er is geen vrije ontdekking op internet. Zie `AUTONOMOUS_INDEXER_DISCOVERY.md`.
+- **Scores en zoekprofielen:** zeventien dimensies met uitleg; zeven zoekprofielen, hooguit 16 bronnen per
+  zoekvraag.
+- **Indexeronderhoud:** hoofdschakelaar "Laat MSO mijn indexers automatisch beheren", vier modi (standaard
+  `advies`), terugdraaien en vergrendelen per indexer (0760).
+- **Indexerkosten:** besparing als bereik met betrouwbaarheid, schaduwsimulatie per betaalde indexer (0770). MSO
+  sluit niets af en zegt niets op.
+- **Prowlarr-overstap:** hulp in dertien omkeerbare stappen (0750). MSO verwijdert of stopt Prowlarr nooit. Zie
+  `PROWLARR_MIGRATION_GUIDE.md`.
+- **MediaGuard:** strategie C: de bestaande feeds `/newznab/api` en `/torznab/api` via MediaGuards stand `direct`,
+  zonder wijziging in MediaGuard; herstel levert `recovery_result` (`recovery-result/1`). Zie
+  `MEDIAGUARD_NATIVE_INTEGRATION.md`.
+- **Zoekdienst, feeds en herstel** kunnen via de eigen engine lopen: nieuwe instelling `search.native_engine`,
+  **standaard uit**. Prowlarr blijft een bron zolang die aan staat.
+- **Overzicht:** `GET /api/v1/overview` heeft het blok `indexer_engine`.
+- **Web-UI:** indexerbeheer op de schermen NZB-indexers en Torrent-indexers, indexertegels op het overzicht en één
+  vinkje in de setup. De schermen gebruiken exact de routes en vormen van de kern (golf 3A).
+- **Niet gewijzigd:** de OpenAPI-export (de nieuwe routes staan er nog niet in), machine-sleutels en scopes, de
+  MediaGuard-client, poorten en de installatie.
+- **Prestaties:** één gesimuleerde meting, zie `PERFORMANCE_RESULTS.md`.
+
 - De releaseworkflow test en publiceert de drie versie-images bij een nieuwe git-tag. De registerdigests
   komen als bijlage bij de GitHub Release.
 - De upgradeproef omvat ook de gepubliceerde 1.3.0-image met een gevulde database en de terugweg met de

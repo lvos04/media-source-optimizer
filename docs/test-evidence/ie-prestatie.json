@@ -1,0 +1,219 @@
+{
+ "mock": true,
+ "gemeten_op": "2026-12-09T12:02:54Z",
+ "zoeker": "referentie-uitwaaiering (niet de engine)",
+ "python": "3.12.16",
+ "platform": "Linux x86_64",
+ "cpus": 22,
+ "metingen": [
+  {
+   "indexers": 10,
+   "bronnen_per_vraag": 10,
+   "zoekvragen": 6,
+   "gelijktijdig": 16,
+   "timeout_s": 1.0,
+   "gedrag": {
+    "ok": 7,
+    "ratelimit": 1,
+    "storend": 1,
+    "traag": 1
+   },
+   "uitgaande_verzoeken": 60,
+   "ontvangen_door_farm": 60,
+   "farm_per_status": {
+    "200": 55,
+    "429": 3,
+    "503": 2
+   },
+   "statussen": {
+    "empty": 12,
+    "error": 2,
+    "ok": 43,
+    "rate_limited": 3
+   },
+   "ontvangen_mib": 0.13,
+   "duur_s": 1.555,
+   "doorvoer_verzoeken_per_s": 38.6,
+   "verzoek_p50_ms": 7.8,
+   "verzoek_p95_ms": 253.2,
+   "vraag_p50_ms": 258.3,
+   "vraag_p95_ms": 262.0,
+   "piek_heap_proef_mib": 0.65,
+   "piek_rss_farm_mib": 52.0
+  },
+  {
+   "indexers": 50,
+   "bronnen_per_vraag": 50,
+   "zoekvragen": 6,
+   "gelijktijdig": 16,
+   "timeout_s": 1.0,
+   "gedrag": {
+    "fout500": 1,
+    "groot": 1,
+    "ok": 35,
+    "quota": 2,
+    "ratelimit": 2,
+    "storend": 3,
+    "timeout": 2,
+    "traag": 4
+   },
+   "uitgaande_verzoeken": 300,
+   "ontvangen_door_farm": 300,
+   "farm_per_status": {
+    "200": 276,
+    "429": 8,
+    "500": 6,
+    "503": 6
+   },
+   "statussen": {
+    "empty": 52,
+    "error": 12,
+    "ok": 216,
+    "quota_exhausted": 2,
+    "rate_limited": 6,
+    "timeout": 12
+   },
+   "ontvangen_mib": 1.63,
+   "duur_s": 6.201,
+   "doorvoer_verzoeken_per_s": 48.4,
+   "verzoek_p50_ms": 17.7,
+   "verzoek_p95_ms": 268.3,
+   "vraag_p50_ms": 1026.3,
+   "vraag_p95_ms": 1063.8,
+   "piek_heap_proef_mib": 1.84,
+   "piek_rss_farm_mib": 54.4
+  },
+  {
+   "indexers": 100,
+   "bronnen_per_vraag": 100,
+   "zoekvragen": 6,
+   "gelijktijdig": 16,
+   "timeout_s": 1.0,
+   "gedrag": {
+    "fout500": 2,
+    "groot": 2,
+    "misvormd": 1,
+    "ok": 70,
+    "quota": 4,
+    "ratelimit": 4,
+    "storend": 6,
+    "timeout": 3,
+    "traag": 8
+   },
+   "uitgaande_verzoeken": 600,
+   "ontvangen_door_farm": 600,
+   "farm_per_status": {
+    "200": 554,
+    "429": 16,
+    "500": 12,
+    "503": 12
+   },
+   "statussen": {
+    "empty": 100,
+    "error": 24,
+    "ok": 436,
+    "parse_error": 6,
+    "quota_exhausted": 4,
+    "rate_limited": 12,
+    "timeout": 18
+   },
+   "ontvangen_mib": 6.92,
+   "duur_s": 7.024,
+   "doorvoer_verzoeken_per_s": 85.4,
+   "verzoek_p50_ms": 20.3,
+   "verzoek_p95_ms": 273.8,
+   "vraag_p50_ms": 1152.2,
+   "vraag_p95_ms": 1223.2,
+   "piek_heap_proef_mib": 16.37,
+   "piek_rss_farm_mib": 69.0
+  },
+  {
+   "indexers": 250,
+   "bronnen_per_vraag": 250,
+   "zoekvragen": 6,
+   "gelijktijdig": 16,
+   "timeout_s": 1.0,
+   "gedrag": {
+    "fout500": 5,
+    "groot": 5,
+    "misvormd": 2,
+    "ok": 175,
+    "quota": 10,
+    "ratelimit": 10,
+    "storend": 15,
+    "timeout": 8,
+    "traag": 20
+   },
+   "uitgaande_verzoeken": 1500,
+   "ontvangen_door_farm": 1500,
+   "farm_per_status": {
+    "200": 1388,
+    "429": 40,
+    "500": 30,
+    "503": 30
+   },
+   "statussen": {
+    "empty": 270,
+    "error": 60,
+    "ok": 1070,
+    "parse_error": 12,
+    "quota_exhausted": 10,
+    "rate_limited": 30,
+    "timeout": 48
+   },
+   "ontvangen_mib": 26.31,
+   "duur_s": 9.984,
+   "doorvoer_verzoeken_per_s": 150.2,
+   "verzoek_p50_ms": 10.7,
+   "verzoek_p95_ms": 301.8,
+   "vraag_p50_ms": 1643.9,
+   "vraag_p95_ms": 1758.0,
+   "piek_heap_proef_mib": 22.25,
+   "piek_rss_farm_mib": 77.2
+  },
+  {
+   "indexers": 500,
+   "bronnen_per_vraag": 500,
+   "zoekvragen": 6,
+   "gelijktijdig": 16,
+   "timeout_s": 1.0,
+   "gedrag": {
+    "fout500": 10,
+    "groot": 10,
+    "misvormd": 5,
+    "ok": 350,
+    "quota": 20,
+    "ratelimit": 20,
+    "storend": 30,
+    "timeout": 15,
+    "traag": 40
+   },
+   "uitgaande_verzoeken": 3000,
+   "ontvangen_door_farm": 3000,
+   "farm_per_status": {
+    "200": 2785,
+    "429": 80,
+    "500": 60,
+    "503": 60
+   },
+   "statussen": {
+    "empty": 531,
+    "error": 120,
+    "ok": 2149,
+    "parse_error": 30,
+    "quota_exhausted": 20,
+    "rate_limited": 60,
+    "timeout": 90
+   },
+   "ontvangen_mib": 70.72,
+   "duur_s": 16.292,
+   "doorvoer_verzoeken_per_s": 184.1,
+   "verzoek_p50_ms": 8.4,
+   "verzoek_p95_ms": 297.7,
+   "vraag_p50_ms": 2626.4,
+   "vraag_p95_ms": 3117.5,
+   "piek_heap_proef_mib": 28.03,
+   "piek_rss_farm_mib": 82.7
+  }
+ ]
+}

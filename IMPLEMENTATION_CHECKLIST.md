@@ -1,7 +1,8 @@
 # Uitvoeringschecklist — Prowlarr-vervanging in MSO
 
-**Status: Bezig** (Fase 0, bindend; alleen de vier ontwerpdocumenten zijn geschreven, er is geen code gewijzigd en
-niets gedraaid).
+**Status: Bezig.** Bijgewerkt in golf 3A op de branch `feat/prowlarr-vervanging`: per onderdeel staan de werkelijke
+implementatiebestanden en het testbewijs. De golven 1 en 2 zijn gebouwd en samengevoegd op deze branch; uit golf 3
+zijn alleen de prestatiemeting en de documentatie begonnen. Runnummers en aantallen: `TEST_RESULTS.md` §0f.
 
 Bijbehorend: `PROWLARR_FEATURE_PARITY.md` (functies F-xx), `INDEXER_ENGINE_ARCHITECTURE.md` (ontwerp, "A §n"),
 `INDEXER_SECURITY_THREAT_MODEL.md` (dreigingen, "T §n").
@@ -31,14 +32,14 @@ Bijbehorend: `PROWLARR_FEATURE_PARITY.md` (functies F-xx), `INDEXER_ENGINE_ARCHI
 
 ## 3. Golf 0 — Fase 0
 
-| # | Onderdeel | Status | Beoogde bestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
+| # | Onderdeel | Status | Implementatiebestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
 |---|---|---|---|---|---|---|
 | G0-1 | Functiepariteit en licentie-audit | Bezig | `PROWLARR_FEATURE_PARITY.md` | n.v.t. (document); review door de eigenaar staat open | — | matrix volledig; licentieregels vastgelegd; NIET GEVALIDEERD aanwezig |
 | G0-2 | Architectuur en ADR | Bezig | `INDEXER_ENGINE_ARCHITECTURE.md` | n.v.t.; review staat open | — | alle onderdelen ontworpen; ADR met besluit op basis van gelezen MediaGuard-code |
 | G0-3 | Dreigingsmodel | Bezig | `INDEXER_SECURITY_THREAT_MODEL.md` | n.v.t.; review staat open | — | 19 punten met scenario, maatregel, test, restrisico |
 | G0-4 | Checklist en golfplanning | Bezig | `IMPLEMENTATION_CHECKLIST.md` | n.v.t.; review staat open | — | sporen zonder bestandsoverlap |
 | L-1 | Licenties nalezen: Prowlarr, de definitieverzameling, Jackett (pariteit §5.2) | Niet gestart | aanvulling in `PROWLARR_FEATURE_PARITY.md` §5 | vindplaats en tekst van elk licentiebestand | besluit van de eigenaar over netwerktoegang voor het nalezen | per bron: licentie vastgesteld, verenigbaar ja/nee; onverenigbaar → uitgesloten |
-| L-2 | Keuze afhankelijkheden voor YAML en HTML-selectoren (A open punt O-2) | Niet gestart | besluit in `docs/adr/` | — | — | zuiver Python, vastgepind met hash; besluit vastgelegd vóór start van S3 |
+| L-2 | Keuze afhankelijkheden voor YAML en HTML-selectoren (A open punt O-2) | Bezig | geen ADR; `apps/core/pyproject.toml` is ongewijzigd | er is geen afhankelijkheid toegevoegd: definities en HTML-selectie gebruiken alleen de standaardbibliotheek; het besluit is nog niet in `docs/adr/` vastgelegd | — | zuiver Python, vastgepind met hash; besluit vastgelegd vóór start van S3 |
 
 ## 4. Golf 1 — acht sporen
 
@@ -57,40 +58,40 @@ Bijbehorend: `PROWLARR_FEATURE_PARITY.md` (functies F-xx), `INDEXER_ENGINE_ARCHI
 
 ### 4.2 Onderdelen per spoor
 
-| # | Onderdeel | Status | Beoogde bestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
+| # | Onderdeel | Status | Implementatiebestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
 |---|---|---|---|---|---|---|
-| S1-1 | Adaptercontract en typen | Niet gestart | `apps/core/mso/features/indexer_engine/{__init__,contract,errors}.py` | — | A §4.1 | handtekeningen exact als A §4.1; `parse` aantoonbaar zuiver |
-| S1-2 | Ophaallaag | Niet gestart | `…/indexer_engine/fetch.py`; `apps/core/mso/security.py` (alleen adresbeleid en redactiepatronen) | — | S1-1 | T §4.1–4.5, 4.8, 4.9 gedekt; tests `test_ie_sec_{ssrf,rebinding,redirects,xml,bombs,secrets}.py`, `test_ie_redaction.py`, `test_ie_fetch_limits.py` |
-| S1-3 | Limiter, quotum, stroomonderbreker | Niet gestart | `…/indexer_engine/{ratelimit,breaker}.py` | — | S1-1 | F-15, F-16; `test_ie_ratelimit.py`, `test_ie_breaker.py`, `test_ie_sec_retries.py` |
-| S1-4 | Gezondheid en capabilities als taken | Niet gestart | `…/indexer_engine/{health,settings}.py` | — | S1-2 | F-10, F-11, F-42; `test_ie_health.py`, `test_ie_capabilities.py` |
-| S1-5 | Migratie | Niet gestart | `apps/core/mso/migrations/0700_indexer_engine.sql` | — | — | alle kolommen uit A §8 voor `direct_indexers` + `indexer_breakers`; volledige `down`; bestaande rijen blijven werken |
-| S2-1 | Bestaande client achter het contract | Niet gestart | `…/indexer_engine/adapters/{__init__,newznab,torznab,spotweb}.py` (importeert `features/indexers/newznab_client.py`, wijzigt het niet) | — | S1-1 (contract uit A §4.1) | gedrag gelijk aan nu; `test_ie_adapter_torznab.py` + bestaande `test_indexers_direct.py` groen |
-| S2-2 | RSS, JSON, XML | Niet gestart | `…/adapters/{rss,http_json,http_xml,paths}.py` | — | S1-1 | F-06, F-07; `test_ie_adapter_{rss,json,xml}.py`, `test_ie_rss.py` |
-| S2-3 | Categorietoewijzing | Niet gestart | `…/adapters/categories.py` | — | — | F-12; `test_ie_category_mapping.py` |
-| S2-4 | Downloadresolutie | Niet gestart | `…/adapters/download.py` | — | S1-1 | F-24, T §4.7; `test_ie_download_resolution.py`, `test_ie_sec_payloads.py` |
-| S3-1 | Schema en lader | Niet gestart | `apps/core/mso/features/indexer_definitions/{__init__,schema,loader,provenance}.py`; `apps/core/pyproject.toml` (alleen de nieuwe afhankelijkheden) | — | L-2 | onbekend veld = weigering; `test_ie_definitions_schema.py`, `test_ie_definitions_provenance.py` |
-| S3-2 | Interpreter met budget | Niet gestart | `…/indexer_definitions/{interpreter,htmlsel,filters}.py`; `…/indexer_engine/adapters/definition.py` | — | S3-1, S1-1 | F-04, F-08, T §4.6; `test_ie_definitions_{interpreter,html,hostile}.py`, `test_ie_sec_definitions.py` |
-| S3-3 | Update Manager | Niet gestart | `…/indexer_definitions/{updates,settings,api}.py`; `apps/core/mso/migrations/0710_indexer_definitions.sql` | — | S3-1 | A §9, F-47, T §4.10; `test_ie_updates_{integrity,staging,rollback}.py` |
-| S3-4 | Meegeleverde catalogus (begin: alleen zelfgeschreven voorbeelddefinities voor de simulatoren) | Niet gestart | `apps/core/mso/features/indexer_definitions/bundled/` | — | L-1 voor elke echte definitie | geen echte definitie zonder herkomstregel en verenigbare licentie |
-| S4-1 | Catalogus en classificatie | Niet gestart | `apps/core/mso/features/discovery/{__init__,catalog,classify}.py`; `apps/core/mso/migrations/0720_discovery.sql` | — | A §5.1–5.2 | F-09; precies één klasse per regel, bij twijfel de strengste; `test_ie_discovery_catalog.py`, `test_ie_discovery_classify.py` |
-| S4-2 | Workflow en levenscyclus | Niet gestart | `…/discovery/{workflow,settings}.py` | — | S4-1 | 15 stappen uit A §5.3; elke overgang een auditregel; `test_ie_discovery_workflow.py`, `test_ie_scopes.py` |
-| S4-3 | Inbox-items en onboarding-voorkeur | Niet gestart | `…/discovery/{inbox,api}.py` | — | S4-1 | A §5.4–5.5; K8 nooit te activeren; `test_ie_sec_policy.py`, `test_ie_discovery_inbox.py` |
-| S5-1 | Dimensies en categoriescores | Niet gestart | `apps/core/mso/features/scoring/{__init__,dimensions}.py`; `apps/core/mso/migrations/0730_scoring.sql` | — | A §6.1–6.2 | 17 dimensies, 8 categorieën + totaal; `test_ie_scoring_dimensions.py` |
-| S5-2 | Intervallen | Niet gestart | `…/scoring/intervals.py` | — | — | formule uit A §6.3; alleen standaardbibliotheek; `test_ie_scoring_intervals.py` (bekende waarden, randgevallen n=0, s=n) |
-| S5-3 | Proefperiode | Niet gestart | `…/scoring/{trial,settings}.py` | — | S5-1 | A §6.4; `test_ie_scoring_trial.py` |
-| S5-4 | Uitleg en leesroutes | Niet gestart | `…/scoring/{explain,api}.py` | — | S5-1 | A §6.5; deterministisch; `test_ie_scoring_explain.py`, `test_ie_scoring_override.py` |
-| S6-1 | Profielen en planner | Niet gestart | `apps/core/mso/features/search_orchestrator/{__init__,profiles,planner,settings}.py` | — | A §7.1–7.2 | 7 profielen; bronnen per zoekvraag begrensd; `test_ie_orchestrator_profiles.py`, `test_ie_orchestrator_no_prowlarr.py` |
-| S6-2 | Gelijktijdigheid en quotum | Niet gestart | `…/search_orchestrator/concurrency.py` | — | S6-1 | A §7.3, T §4.11; `test_ie_sec_exhaustion.py` |
-| S6-3 | Id-koppeling | Niet gestart | `…/search_orchestrator/matching.py` | — | — | F-21, A §7.4; `test_ie_id_matching.py` |
-| S6-4 | Kringregels voor de feedketen | Niet gestart | `…/search_orchestrator/chain.py` | — | — | T §4.16; `test_ie_sec_cycles.py` |
-| S7-1 | Inventaris en koppelen | Niet gestart | `apps/core/mso/features/prowlarr_migration/{__init__,inventory,plan}.py`; `apps/core/mso/migrations/0750_prowlarr_migration.sql` | — | A §11 | alleen lezen bij Prowlarr; geen geheim overgenomen; `test_ie_migration_inventory.py` |
-| S7-2 | Stappen en terugval | Niet gestart | `…/prowlarr_migration/{steps,rollback,api,settings}.py` | — | S7-1 | 13 stappen; Prowlarr nooit verwijderd of gestopt; hervatten na onderbreking; `test_ie_migration_{steps,rollback,resume}.py` |
-| S7-3 | Schaduwvergelijking | Niet gestart | `…/prowlarr_migration/shadow.py` | — | S7-1 | verschilrapport per indexer en categorie; `test_ie_migration_shadow.py` |
-| S8-1 | Kwaadaardige indexersimulator | Niet gestart | `apps/mocks/msomocks/indexer_lab.py` | — | T §4 | elk scenario uit T §4.1–4.7, 4.16, 4.17 oproepbaar |
-| S8-2 | Simulator voor N indexers | Niet gestart | `apps/mocks/msomocks/indexer_farm.py` | — | A §15.3 | 10/50/100/250/500 met instelbaar gedrag |
-| S8-3 | Gedeelde vijandige vectoren | Niet gestart | `tests/vectoren/ie/` | — | — | per formaat (XML, JSON, HTML, YAML, .torrent, NZB) minstens de gevallen uit T §4.4–4.7 |
-| S8-4 | Prestatieharnas | Niet gestart | `tests/stack/ie_prestatie.py` | — | S8-2 | legt p50/p95, piekgeheugen, uitgaande verzoeken vast in `docs/test-evidence/` |
-| S8-5 | Statische controles | Niet gestart | `apps/core/tests/test_ie_static.py`, `apps/core/tests/test_ie_sec_sqli.py` | — | — | geen samengestelde SQL en geen eigen XML-parser in de nieuwe mappen |
+| S1-1 | Adaptercontract en typen | Bezig | `apps/core/mso/features/indexer_engine/{__init__,contract,errors}.py` | `apps/core/tests/unit/test_indexer_engine_contract.py` — CI-run 81, job `python` | A §4.1 | handtekeningen exact als A §4.1; `parse` aantoonbaar zuiver |
+| S1-2 | Ophaallaag | Bezig | `apps/core/mso/features/indexer_engine/fetch.py`, `apps/core/mso/security.py` | `apps/core/tests/unit/test_indexer_engine_fetch.py`, `apps/core/tests/unit/test_indexer_adapters_security.py` — CI-run 81, job `python` | S1-1 | T §4.1–4.5, 4.8, 4.9 gedekt; tests `test_ie_sec_{ssrf,rebinding,redirects,xml,bombs,secrets}.py`, `test_ie_redaction.py`, `test_ie_fetch_limits.py` |
+| S1-3 | Limiter, quotum, stroomonderbreker | Bezig | `apps/core/mso/features/indexer_engine/{ratelimit,breaker}.py` | `apps/core/tests/unit/test_indexer_engine_ratelimit.py`, `apps/core/tests/unit/test_indexer_engine_breaker.py` — CI-run 81, job `python` | S1-1 | F-15, F-16; `test_ie_ratelimit.py`, `test_ie_breaker.py`, `test_ie_sec_retries.py` |
+| S1-4 | Gezondheid en capabilities als taken | Bezig | `apps/core/mso/features/indexer_engine/{health,api}.py` (geen eigen `settings.py`) | `apps/core/tests/unit/test_indexer_engine_api.py` — CI-run 81, job `python` | S1-2 | F-10, F-11, F-42; `test_ie_health.py`, `test_ie_capabilities.py` |
+| S1-5 | Migratie | Bezig | `apps/core/mso/migrations/0700_indexer_engine.sql` | op- en neerwaartse migratie in `apps/core/tests/test_foundation.py` en `test_machine_key_restore.py` — CI-run 81, job `python` | — | alle kolommen uit A §8 voor `direct_indexers` + `indexer_breakers`; volledige `down`; bestaande rijen blijven werken |
+| S2-1 | Bestaande client achter het contract | Bezig | `apps/core/mso/features/indexer_engine/adapters/{__init__,common,newznab,torznab,spotweb}.py` | `apps/core/tests/unit/test_indexer_adapters_protocols.py` — CI-run 81, job `python` | S1-1 (contract uit A §4.1) | gedrag gelijk aan nu; `test_ie_adapter_torznab.py` + bestaande `test_indexers_direct.py` groen |
+| S2-2 | RSS, JSON, XML | Bezig | `apps/core/mso/features/indexer_engine/adapters/{rss,http_json,http_xml,html}.py` | `apps/core/tests/unit/test_indexer_adapters_protocols.py` — CI-run 81, job `python` | S1-1 | F-06, F-07; `test_ie_adapter_{rss,json,xml}.py`, `test_ie_rss.py` |
+| S2-3 | Categorietoewijzing | Bezig | `apps/core/mso/features/indexer_engine/adapters/common.py`, `apps/core/mso/features/indexer_engine/contract.py` | `apps/core/tests/unit/test_indexer_adapters_protocols.py` — CI-run 81, job `python` | — | F-12; `test_ie_category_mapping.py` |
+| S2-4 | Downloadresolutie | Bezig | `apps/core/mso/features/indexer_engine/adapters/common.py` (geen apart `download.py`) | `apps/core/tests/unit/test_indexer_adapters_security.py` — CI-run 81, job `python` | S1-1 | F-24, T §4.7; `test_ie_download_resolution.py`, `test_ie_sec_payloads.py` |
+| S3-1 | Schema en lader | Bezig | `apps/core/mso/features/indexer_definitions/{__init__,parser}.py` | `apps/core/tests/unit/test_indexer_definitions_parser.py` — CI-run 81, job `python` | L-2 | onbekend veld = weigering; `test_ie_definitions_schema.py`, `test_ie_definitions_provenance.py` |
+| S3-2 | Interpreter met budget | Bezig | `apps/core/mso/features/indexer_definitions/interpreter.py`, `apps/core/mso/features/indexer_engine/adapters/{definition,html}.py` | `apps/core/tests/unit/test_indexer_definitions_interpreter.py` — CI-run 81, job `python` | S3-1, S1-1 | F-04, F-08, T §4.6; `test_ie_definitions_{interpreter,html,hostile}.py`, `test_ie_sec_definitions.py` |
+| S3-3 | Update Manager | Bezig | `apps/core/mso/features/indexer_definitions/{updater,api}.py`, `apps/core/mso/migrations/0710_indexer_definitions.sql` | `apps/core/tests/unit/test_indexer_definitions_updater.py`, `apps/core/tests/unit/test_indexer_definitions_api.py` — CI-run 81, job `python` | S3-1 | A §9, F-47, T §4.10; `test_ie_updates_{integrity,staging,rollback}.py` |
+| S3-4 | Meegeleverde catalogus (begin: alleen zelfgeschreven voorbeelddefinities voor de simulatoren) | Niet gestart | geen: er is geen map `bundled/` en geen meegeleverde definitie | — (wacht op L-1) | L-1 voor elke echte definitie | geen echte definitie zonder herkomstregel en verenigbare licentie |
+| S4-1 | Catalogus en classificatie | Bezig | `apps/core/mso/features/discovery/{__init__,catalog,classify}.py`, `apps/core/mso/migrations/0720_discovery.sql`; de meegeleverde catalogus is leeg | `apps/core/tests/unit/test_indexer_discovery_catalog.py`, `apps/core/tests/unit/test_indexer_discovery_classify.py` — CI-run 81, job `python` | A §5.1–5.2 | F-09; precies één klasse per regel, bij twijfel de strengste; `test_ie_discovery_catalog.py`, `test_ie_discovery_classify.py` |
+| S4-2 | Workflow en levenscyclus | Bezig | `apps/core/mso/features/discovery/{workflow,settings}.py` | `apps/core/tests/unit/test_indexer_discovery_workflow.py` — CI-run 81, job `python` | S4-1 | 15 stappen uit A §5.3; elke overgang een auditregel; `test_ie_discovery_workflow.py`, `test_ie_scopes.py` |
+| S4-3 | Inbox-items en onboarding-voorkeur | Bezig | `apps/core/mso/features/discovery/{inbox,api}.py` | `apps/core/tests/unit/test_indexer_discovery_workflow.py`, `apps/core/tests/unit/test_indexer_autopilot_inbox.py` — CI-run 81, job `python` | S4-1 | A §5.4–5.5; K8 nooit te activeren; `test_ie_sec_policy.py`, `test_ie_discovery_inbox.py` |
+| S5-1 | Dimensies en categoriescores | Bezig | `apps/core/mso/features/scoring/{__init__,dimensions,engine}.py` (geen migratie `0730`: scoring heeft geen eigen tabel) | `apps/core/tests/unit/test_indexer_scoring_dimensions.py` — CI-run 81, job `python` | A §6.1–6.2 | 17 dimensies, 8 categorieën + totaal; `test_ie_scoring_dimensions.py` |
+| S5-2 | Intervallen | Bezig | `apps/core/mso/features/scoring/intervals.py` | `apps/core/tests/unit/test_indexer_scoring_intervals.py` — CI-run 81, job `python` | — | formule uit A §6.3; alleen standaardbibliotheek; `test_ie_scoring_intervals.py` (bekende waarden, randgevallen n=0, s=n) |
+| S5-3 | Proefperiode | Bezig | `apps/core/mso/features/scoring/{trial,settings}.py` | `apps/core/tests/unit/test_indexer_scoring_trial.py` — CI-run 81, job `python` | S5-1 | A §6.4; `test_ie_scoring_trial.py` |
+| S5-4 | Uitleg en leesroutes | Bezig | `apps/core/mso/features/scoring/{explain,api}.py` | `apps/core/tests/unit/test_indexer_scoring_explain.py`, `apps/core/tests/unit/test_indexer_scoring_api.py` — CI-run 81, job `python` | S5-1 | A §6.5; deterministisch; `test_ie_scoring_explain.py`, `test_ie_scoring_override.py` |
+| S6-1 | Profielen en planner | Bezig | `apps/core/mso/features/search_orchestrator/{__init__,profiles,planner,settings,service,sources,models,cache,api}.py` | `apps/core/tests/unit/test_search_orchestrator_profiles.py`, `apps/core/tests/unit/test_search_orchestrator_support.py`, `apps/core/tests/unit/test_search_orchestrator_api.py` — CI-run 81, job `python` | A §7.1–7.2 | 7 profielen; bronnen per zoekvraag begrensd; `test_ie_orchestrator_profiles.py`, `test_ie_orchestrator_no_prowlarr.py` |
+| S6-2 | Gelijktijdigheid en quotum | Bezig | `apps/core/mso/features/search_orchestrator/concurrency.py` | `apps/core/tests/unit/test_search_orchestrator_resilience.py` — CI-run 81, job `python` | S6-1 | A §7.3, T §4.11; `test_ie_sec_exhaustion.py` |
+| S6-3 | Id-koppeling | Bezig | `apps/core/mso/features/search_orchestrator/matching.py` | `apps/core/tests/unit/test_search_orchestrator_matching.py` — CI-run 81, job `python` | — | F-21, A §7.4; `test_ie_id_matching.py` |
+| S6-4 | Kringregels voor de feedketen | Bezig | `apps/core/mso/features/search_orchestrator/chain.py` | `apps/core/tests/unit/test_search_orchestrator_chain.py` — CI-run 81, job `python` | — | T §4.16; `test_ie_sec_cycles.py` |
+| S7-1 | Inventaris en koppelen | Bezig | `apps/core/mso/features/prowlarr_migration/{__init__,inventory,plan}.py`, `apps/core/mso/migrations/0750_prowlarr_migration.sql` | `apps/core/tests/unit/test_prowlarr_migration_inventory.py` — CI-run 81, job `python` (Prowlarr is een mock) | A §11 | alleen lezen bij Prowlarr; geen geheim overgenomen; `test_ie_migration_inventory.py` |
+| S7-2 | Stappen en terugval | Bezig | `apps/core/mso/features/prowlarr_migration/{steps,rollback,api}.py` | `apps/core/tests/unit/test_prowlarr_migration_flow.py` — CI-run 81, job `python` (Prowlarr is een mock) | S7-1 | 13 stappen; Prowlarr nooit verwijderd of gestopt; hervatten na onderbreking; `test_ie_migration_{steps,rollback,resume}.py` |
+| S7-3 | Schaduwvergelijking | Bezig | `apps/core/mso/features/prowlarr_migration/shadow.py` | `apps/core/tests/unit/test_prowlarr_migration_flow.py` — CI-run 81, job `python` (mock) | S7-1 | verschilrapport per indexer en categorie; `test_ie_migration_shadow.py` |
+| S8-1 | Kwaadaardige indexersimulator | Bezig | `apps/mocks/msomocks/indexer_lab.py` | `apps/core/tests/unit/test_indexer_testlab_lab.py` — CI-run 81, job `python` | T §4 | elk scenario uit T §4.1–4.7, 4.16, 4.17 oproepbaar |
+| S8-2 | Simulator voor N indexers | Bezig | `apps/mocks/msomocks/indexer_farm.py` | `apps/core/tests/unit/test_indexer_testlab_farm.py` — CI-run 81, job `python` | A §15.3 | 10/50/100/250/500 met instelbaar gedrag |
+| S8-3 | Gedeelde vijandige vectoren | Bezig | `tests/vectoren/ie/` (gzip, html, json, nzb, torrent, xml, yaml), `apps/mocks/msomocks/indexer_vectors.py` | `apps/core/tests/unit/test_indexer_testlab_vectoren.py` — CI-run 81, job `python` | — | per formaat (XML, JSON, HTML, YAML, .torrent, NZB) minstens de gevallen uit T §4.4–4.7 |
+| S8-4 | Prestatieharnas | Bezig | `tests/stack/ie_prestatie.py` | `apps/core/tests/unit/test_indexer_testlab_prestatie.py` — CI-run 81, job `python`; meting: `docs/test-evidence/ie-prestatie.md` (lokaal, gesimuleerd) | S8-2 | legt p50/p95, piekgeheugen, uitgaande verzoeken vast in `docs/test-evidence/` |
+| S8-5 | Statische controles | Bezig | `apps/core/tests/unit/test_indexer_testlab_statisch.py` | `apps/core/tests/unit/test_indexer_testlab_statisch.py` — CI-run 81, job `python` | — | geen samengestelde SQL en geen eigen XML-parser in de nieuwe mappen |
 
 ### 4.3 Eigendom van bestanden in golf 1 (bindend)
 
@@ -149,27 +150,27 @@ kunnen vervangen. De basisbranch en het moment van mergen bepaalt de orchestrato
 
 Vier sporen, elk in eigen bestaande mappen, dus opnieuw zonder overlap. Eén optioneel spoor.
 
-| # | Onderdeel | Status | Beoogde bestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
+| # | Onderdeel | Status | Implementatiebestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
 |---|---|---|---|---|---|---|
-| G2-A | Zoekdienst en feeds aansluiten | Niet gestart | `features/search/{service,settings}.py`, `features/indexers/{registry,reliability,api}.py`, `features/newznab_server/{api,readiness}.py` | — | S1, S2, S3, S5, S6 | F-20, F-23, F-17; zoeken en feeds werken met Prowlarr uit; bestaande zoek- en feedtests groen; `test_ie_feed_filters.py`, `test_ie_history_view.py`, `test_ie_bulk.py` |
-| G2-B | Autopilot-onderhoud en inbox | Niet gestart | `features/automation/{evaluators,engine,__init__}.py`, `features/overview/{autopilot,goals}.py` | — | S1, S4, S5 | A §12, T §4.15, 4.19; `test_calm_inbox.py` uitgebreid, `test_ie_sec_authz.py`, `test_ie_autopilot_indexers.py` |
-| G2-C | Free-first | Niet gestart | `features/costs/{imports,analysis,api}.py` | — | S4, S5 | A §13; toegangsklasse vervangt `is_free_source`; indexer- en providerkosten gescheiden; `test_costs_free.py` aangepast, `test_ie_costs_freefirst.py` |
-| G2-D | UI (Peil) | Niet gestart | `apps/web/` (schermen Ontdekken, Definities, Prowlarr-overstap; uitbreiding indexerschermen en setup-wizard) | — | routes van S3, S4, S5, S7 | A §14, T §4.13; alleen Peil-onderdelen; Nederlandse teksten; `test_ie_sec_xss` (web + Playwright) |
-| G2-E (optioneel, P2) | Alleen-lezen compat-deel van de Prowlarr-API | Niet gestart | `features/prowlarr_compat/` | — | G2-A; aangetoonde behoefte | F-49; elke schrijfroute weigert; standaard uit; `test_ie_compat_readonly.py` |
+| G2-A | Zoekdienst en feeds aansluiten | Bezig | `apps/core/mso/features/search/{native,service,settings,models}.py`, `apps/core/mso/features/recovery/{result,candidates,fallback,api}.py`, `apps/core/mso/features/overview/api.py`. `backups.py` is **niet** aangepast en `test_ie_backup_restore.py` bestaat niet | `apps/core/tests/unit/test_native_wiring.py` — CI-run 81, job `python` (bronnen zijn mocks) | S1, S2, S3, S5, S6 | F-20, F-23, F-17; zoeken en feeds werken met Prowlarr uit; bestaande zoek- en feedtests groen; `test_ie_feed_filters.py`, `test_ie_history_view.py`, `test_ie_bulk.py` |
+| G2-B | Autopilot-onderhoud en inbox | Bezig | eigen pakket `apps/core/mso/features/indexer_autopilot/` (in plaats van uitbreiding van `automation/`), `apps/core/mso/migrations/0760_indexer_autopilot.sql` | `apps/core/tests/unit/test_indexer_autopilot_db.py`, `apps/core/tests/unit/test_indexer_autopilot_engine.py`, `apps/core/tests/unit/test_indexer_autopilot_inbox.py`, `apps/core/tests/unit/test_indexer_autopilot_policy.py` — CI-run 81, job `python` | S1, S4, S5 | A §12, T §4.15, 4.19; `test_calm_inbox.py` uitgebreid, `test_ie_sec_authz.py`, `test_ie_autopilot_indexers.py` |
+| G2-C | Free-first | Bezig | eigen pakket `apps/core/mso/features/indexer_costs/`, `apps/core/mso/migrations/0770_indexer_costs.sql` | `apps/core/tests/unit/test_indexer_costs_api.py`, `apps/core/tests/unit/test_indexer_costs_engine.py`, `apps/core/tests/unit/test_indexer_costs_http.py` — CI-run 81, job `python` | S4, S5 | A §13; toegangsklasse vervangt `is_free_source`; indexer- en providerkosten gescheiden; `test_costs_free.py` aangepast, `test_ie_costs_freefirst.py` |
+| G2-D | UI (Peil) | Bezig | `apps/web/components/mso/indexers/beheer/{autopilot,beheer,migratie,ontdekking,prestaties}.tsx`, `apps/web/components/mso/overview/indexer-stats.tsx`, `apps/web/lib/api/indexerbeheer.ts`, `apps/web/lib/i18n/messages/nl/indexerbeheer.ts`, `apps/web/app/setup/page.tsx` | `apps/web/tests/unit/indexerbeheer.test.tsx` (18 tests, antwoorden in de vorm van de kern) — CI-run 81, job `web`. De bestaande schermproef (Playwright, job `e2e`) opent de twee indexerschermen en het overzicht; er is **geen** browsertest die de nieuwe handelingen doorloopt | routes van S3, S4, S5, S7 | A §14, T §4.13; alleen Peil-onderdelen; Nederlandse teksten; `test_ie_sec_xss` (web + Playwright) |
+| G2-E (optioneel, P2) | Alleen-lezen compat-deel van de Prowlarr-API | Niet gestart | geen | — (geen aangetoonde behoefte) | G2-A; aangetoonde behoefte | F-49; elke schrijfroute weigert; standaard uit; `test_ie_compat_readonly.py` |
 
 Ook in golf 2: `backups.py` krijgt de indeling van de nieuwe tabellen (A §8) — bij G2-A, met `test_ie_backup_restore.py`.
 
 ## 6. Golf 3 — proeven over het geheel en afronding
 
-| # | Onderdeel | Status | Beoogde bestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
+| # | Onderdeel | Status | Implementatiebestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
 |---|---|---|---|---|---|---|
-| G3-1 | Pariteitsproef | Niet gestart | `tests/stack/ie_pariteit.py` | — | golf 2 | native levert minstens de releases van de Prowlarr-simulator voor film, serie, anime, id-zoeken en RSS |
-| G3-2 | Verse installatie zonder Prowlarr | Niet gestart | `tests/stack/` + Playwright | — | golf 2 | setup → K1-bron via ontdekking → zoeken → feed → verzending, zonder Prowlarr-koppeling |
-| G3-3 | MediaGuard-contractproef | Niet gestart | `tests/stack/mediaguard_contract.py` (uitbreiden) | — | golf 2 | gepinde MediaGuard-kern in stand `direct` zet de twee MSO-regels in nep-Sonarr/-Radarr; de test van de indexer in de fork lukt; MSO schrijft niets in de forks (`test_ie_no_arr_writes.py`) |
-| G3-4 | Overstapproef met terugval | Niet gestart | `tests/stack/ie_overstap.py` | — | S7, golf 2 | 13 stappen tegen de simulatoren; terugval herstelt de begintoestand; Prowlarr-simulator ongemoeid buiten MSO's eigen registratie |
-| G3-5 | Prestatieproef | Niet gestart | `docs/test-evidence/` | — | S8-4, golf 2 | gemeten waarden voor 10/50/100/250/500 naast de streefwaarden uit A §15.1; afwijking verklaard |
-| G3-6 | Image en manifest | Niet gestart | `deploy/allinone/`, `deploy/manifest/` (alleen indien nodig) | — | G3-5 | meegeleverde catalogus met herkomst- en licentiebestand in de image; upgrade vanaf de vorige versie met terugval |
-| G3-7 | Documentatie | Niet gestart | `ARCHITECTURE.md`, `SECURITY.md`, `INTEGRATION_MEDIAGUARD.md`, `docs/USER_GUIDE.md`, `docs/MIGRATION.md`, `docs/HARDWARE_ACCEPTANCE.md`, `CHANGELOG.md`, `README.md` | — | alles hierboven | documenten beschrijven wat gebouwd en getest is; de gewijzigde interface MSO↔MediaGuard staat in het projectoverzicht (integratie-reviewer) |
+| G3-1 | Pariteitsproef | Niet gestart | geen: `tests/stack/ie_pariteit.py` bestaat niet | — | golf 2 | native levert minstens de releases van de Prowlarr-simulator voor film, serie, anime, id-zoeken en RSS |
+| G3-2 | Verse installatie zonder Prowlarr | Niet gestart | geen | — | golf 2 | setup → K1-bron via ontdekking → zoeken → feed → verzending, zonder Prowlarr-koppeling |
+| G3-3 | MediaGuard-contractproef | Niet gestart | `tests/stack/mediaguard_contract.py` is niet uitgebreid | de bestaande contractproef is groen (CI-run 81, job `mediaguard_contract`, nep-Radarr); de stand `direct` met de MSO-feeds is niet beproefd | golf 2 | gepinde MediaGuard-kern in stand `direct` zet de twee MSO-regels in nep-Sonarr/-Radarr; de test van de indexer in de fork lukt; MSO schrijft niets in de forks (`test_ie_no_arr_writes.py`) |
+| G3-4 | Overstapproef met terugval | Niet gestart | geen: `tests/stack/ie_overstap.py` bestaat niet | — | S7, golf 2 | 13 stappen tegen de simulatoren; terugval herstelt de begintoestand; Prowlarr-simulator ongemoeid buiten MSO's eigen registratie |
+| G3-5 | Prestatieproef | Bezig | `docs/test-evidence/ie-prestatie.{json,md}`, `PERFORMANCE_RESULTS.md` | lokaal: `nice -n 19 python tests/stack/ie_prestatie.py` met 10/50/100/250/500 gesimuleerde indexers (mock-farm). De proef meet een referentie-uitwaaiering, **niet** de engine; geheugen van de worker en databasegrootte zijn niet gemeten | S8-4, golf 2 | gemeten waarden voor 10/50/100/250/500 naast de streefwaarden uit A §15.1; afwijking verklaard |
+| G3-6 | Image en manifest | Niet gestart | `deploy/` is ongewijzigd; er is geen meegeleverde catalogus | de bestaande image- en upgradeproeven zijn groen (CI-run 81, jobs `images`, `allinone`, `stack`) | G3-5 | meegeleverde catalogus met herkomst- en licentiebestand in de image; upgrade vanaf de vorige versie met terugval |
+| G3-7 | Documentatie | Bezig | `AUTONOMOUS_INDEXER_DISCOVERY.md`, `MEDIAGUARD_NATIVE_INTEGRATION.md`, `PROWLARR_MIGRATION_GUIDE.md`, `PERFORMANCE_RESULTS.md`, `TEST_RESULTS.md`, `CHANGELOG.md`, deze checklist. `ARCHITECTURE.md`, `SECURITY.md`, `docs/USER_GUIDE.md`, `docs/MIGRATION.md`, `README.md` zijn nog niet bijgewerkt; `SECURITY_AUDIT.md` volgt in golf 3B | n.v.t. (documenten) | alles hierboven | documenten beschrijven wat gebouwd en getest is; de gewijzigde interface MSO↔MediaGuard staat in het projectoverzicht (integratie-reviewer) |
 
 G3-1, G3-2 en G3-4 kunnen naast elkaar worden geschreven (eigen bestanden); het draaien gaat één voor één via het
 testslot.
@@ -185,14 +186,19 @@ testslot.
 
 ## 8. NIET GEVALIDEERD
 
-- Deze planning is niet beproefd: of de acht sporen werkelijk zonder bestandsoverlap kunnen bouwen, blijkt pas bij
-  de uitvoering. Bekende zwakke plek: het gegenereerde OpenAPI-bestand (§4.3) en tests die het schema of de
-  migratielijst als geheel bewaken (bijvoorbeeld de upgradeproef van de image).
-- Bestandsnamen onder "Beoogde bestanden" zijn voornemens; de uitvoerder mag binnen zijn eigen map anders indelen,
-  niet daarbuiten.
-- De klassen in §4.1 zijn een voorstel; de orchestrator kiest de klasse per taak.
-- Geen enkel testbestand uit deze checklist bestaat; er is niets gedraaid, lokaal noch in CI.
-- Niets is gecontroleerd tegen een echte NAS, Emby, indexer, provider of account.
+- Niets is gecontroleerd tegen een echte NAS, Emby, MediaGuard, Sonarr/Radarr, Prowlarr, indexer, provider of
+  account. Elke externe dienst in de tests is een simulator (mock).
+- De proeven over het geheel uit golf 3 (G3-1 pariteit, G3-2 verse installatie, G3-3 MediaGuard in stand `direct`,
+  G3-4 overstap met terugval) bestaan niet. Dat de onderdelen samen een volledige vervanging vormen, is dus niet
+  aangetoond; alleen de onderdelen afzonderlijk en hun aansluiting in unit- en databasetests.
+- De nieuwe onderdelen in de web-UI hebben unittests en vallen onder de bestaande schermproef (opmaak,
+  toegankelijkheid); geen browsertest doorloopt de nieuwe handelingen.
+- De prestatiemeting (G3-5) meet een referentie-uitwaaiering tegen de mock-farm, niet de engine zelf.
+- Gegevensherstel: `backups.py` is niet aangepast voor de nieuwe tabellen en er is geen hersteltest die ze dekt.
+- De testnamen in de kolom Acceptatiecriteria (`test_ie_*`) zijn de voornemens uit fase 0; de werkelijke
+  testbestanden staan in de kolom Testbewijs. Of elke verplichte beveiligingstest uit T §5 daarin een tegenhanger
+  heeft, is niet punt voor punt nagelopen; dat hoort bij de audit in golf 3B.
+- Geen enkel onderdeel is door een reviewer beoordeeld in deze golf.
 
 **Open punten voor de eigenaar**
 
@@ -202,3 +208,12 @@ testslot.
 | L-2 | Afhankelijkheden voor YAML en HTML | zuiver Python, vastgepind met hash |
 | O-3 | Eén feed per protocol of ook per bereik | één per protocol; herzien na G3-3 |
 | O-5 | Achtergebleven `(Prowlarr)`-indexers in de forks na de overstap | handeling van de eigenaar met instructie; hulp in MediaGuard als aparte taak |
+| O-6 | De acht nieuwe routergroepen staan niet in de OpenAPI-export (`include_in_schema=False`). Opnemen brengt ruim dertig schrijfroutes onder de contractregel dat elke schrijfroute in het schema `Idempotency-Key` eist | eerst `Idempotency-Key` op die routes bouwen, dan pas opnemen; geen uitzonderingen in de contracttest |
+| O-7 | Het vinkje in de setup zet alleen de twee schakelaars; de modus blijft `advies` en `indexers.onboarding_preference` wordt niet gezet | zo laten: zelf handelen vraagt een bewuste keuze op het indexerscherm |
+| O-8 | De meegeleverde catalogus is leeg; ontdekking vindt alleen wat een beheerder aanlevert | pas vullen na L-1 |
+| O-9 | `backups.py` kent de nieuwe tabellen niet apart | vóór vrijgave een hersteltest met de nieuwe tabellen toevoegen |
+
+## 9. Open besluiten
+
+De punten O-6 tot en met O-9 hierboven zijn open keuzes zonder blokkade voor deze golf. O-6 is de reden dat
+`docs/openapi/media-source-optimizer.openapi.json` in golf 3A ongewijzigd is.

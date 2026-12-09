@@ -18,6 +18,84 @@ Zie [docs/HARDWARE_ACCEPTANCE.md](docs/HARDWARE_ACCEPTANCE.md).
 | Containerstack (gebouwde images + 7 mocks) smoke/e2e | **19 / 19 geslaagd** | `docs/test-evidence/stack-smoke-report.md` |
 | Playwright (15 schermen × donker/licht × 1440/390 + toetsenbord, alleen-lezen, login) | **68 / 68 geslaagd** | `docs/test-evidence/playwright.log`, `docs/screenshots/` (60 png) |
 
+## 0f. Eigen indexer-engine en Prowlarr-vervanging — golf 3A (9 dec 2026)
+
+**Status: Bezig.** Branch `feat/prowlarr-vervanging`, nog niet uitgebracht. Alle suites hieronder draaiden op de
+externe Forgejo-CI (`ci.yaml`, volledige set); lokaal is alleen licht gecontroleerd. De oudere secties van dit
+document (0e en lager) zijn ongewijzigd en beschrijven eerdere versies.
+
+### CI-runs
+
+| Run | Commit | Wat | Uitkomst |
+|---|---|---|---|
+| 78 | `784bd8f` | volledige set na de web-aansluiting en de basismetingen | **rood**: `python` 1 fout van 2567 (`test_migration_roundtrip_preserves_existing_tables`: de lijst met nieuwe tabellen miste de 14 tabellen van 0700–0770); `e2e` eerst gestrand op de pakketinstallatie van de runner (geen testuitvoer), na herstart 5 fouten van 237; `stack` overgeslagen |
+| 79 | `784bd8f` | per vergissing opnieuw gestart op dezelfde commit | **rood**, zelfde oorzaak als 78; telt niet als bewijs |
+| 80 | `bf249db` | herstel van de migratieproef | **rood**: alleen `e2e` (dezelfde 5 fouten); de andere acht jobs groen, `python` 2567 groen |
+| 81 | `b976533` | herstel van de twee browsertests | **groen**: 9 van 9 jobs `success` |
+
+De 5 e2e-fouten in run 78 en 80: vier keer horizontale paginascroll op 320 px met vergrote tekstafstand op de
+schermen NZB-indexers en Torrent-indexers (een sectiekop met een lang samengesteld woord), en één keer de
+kerncijfertest van het overzicht, die de nieuwe indexertegels meetelde. Beide hersteld in `b976533`.
+
+Na run 81 volgde alleen nog een commit met documenten en meetbewijs; de run op die eindcommit staat in het
+golfrapport, niet in dit bestand (het bestand kan zijn eigen run niet noemen).
+
+### Suites in de groene run
+
+Run 81 op commit `b976533`:
+
+| Job | Wat | Uitkomst |
+|---|---|---|
+| `python` | ruff, bronkopieën, pytest met PostgreSQL 16 (kern, incl. 40 testbestanden van de indexer-engine in `apps/core/tests/unit/`) | `2567 passed, 3 skipped, 1 xfailed, 7 subtests passed in 758.25s` |
+| `web` | Peil-controle, typen, lint, vitest, build | vitest: 12 bestanden, 222 van 222 groen (waarvan 18 in `indexerbeheer.test.tsx`) |
+| `images (core)`, `images (mocks)`, `images (web)` | de drie images bouwen | success |
+| `mediaguard_contract` | contractproef tegen de gepinde MediaGuard-kern 1.2.2 met nep-Radarr | "leesroutes, rollen en degradatie bevestigd" |
+| `allinone` | alles-in-één-image, incl. upgrades vanaf de gepubliceerde 1.3.0-, 1.5.0- en 1.6.0-images naar schema 770 | 25 van 25 scenario's groen, 0 overgeslagen |
+| `stack` | teststack met de gebouwde images en de simulators (rookproef) | 19 van 19 controles OK |
+| `e2e` | Playwright tegen de teststack | `237 passed (11.7m)` |
+
+### Wat een mock is
+
+Elke externe dienst in deze tests is een simulator. Geen enkele test raakt een echte indexer, tracker, provider,
+Prowlarr, MediaGuard-installatie, Sonarr/Radarr, Emby of NAS.
+
+| Test of suite | Wat gesimuleerd is (**mock**) |
+|---|---|
+| `apps/core/tests/unit/test_indexer_adapters_*.py`, `test_indexer_engine_*.py` | indexers (Newznab, Torznab, Spotweb, RSS, JSON, XML): nagebootste antwoorden en een nep-ophaallaag |
+| `test_indexer_definitions_*.py` | definities en hun bron: zelfgeschreven voorbeelden, geen definitie van derden |
+| `test_indexer_discovery_*.py` | catalogus en bronnen: testcatalogus; de meegeleverde catalogus is leeg |
+| `test_indexer_autopilot_*.py`, `test_indexer_scoring_*.py`, `test_indexer_costs_*.py` | metingen, prijzen en abonnementen: testgegevens in de proefdatabase |
+| `test_search_orchestrator_*.py`, `test_native_wiring.py` | bronnen achter de zoekdienst en de feeds |
+| `test_prowlarr_migration_*.py` | Prowlarr (inventaris, registratie) |
+| `test_indexer_testlab_*.py` | kwaadaardige indexersimulator en mock-farm (`apps/mocks/msomocks/indexer_{lab,farm}.py`) |
+| `tests/stack/mediaguard_contract.py` | Radarr is nep; MediaGuard is de gepinde kern-image, geen installatie |
+| `apps/web/tests/unit/indexerbeheer.test.tsx` | de kern: nagebootste antwoorden in exact de vorm van de echte routes |
+| jobs `stack`, `allinone`, `e2e` | Prowlarr, SABnzbd, qBittorrent, MediaGuard, Newznab/Torznab, Spotweb, NNTP: de simulators uit `apps/mocks` |
+| `tests/stack/ie_prestatie.py` | 10 tot 500 gesimuleerde indexers (mock-farm); zie `PERFORMANCE_RESULTS.md` |
+
+### Lokaal (licht, geen database, geen build)
+
+| Commando | Slotregel | Exit |
+|---|---|---|
+| `ruff check apps/core apps/mocks tests/stack scripts` | `All checks passed!` | 0 |
+| `python scripts/bronkopie.py controleer` | kopieën in orde | 0 |
+| `nice -n 19 python tests/stack/ie_prestatie.py` (10/50/100/250/500, gesimuleerd) | rapport in `docs/test-evidence/ie-prestatie.md` | 0 |
+
+### NIET GEVALIDEERD
+
+- Echte TrueNAS-installatie, echte schijven, datasets en rechten: niets.
+- Echte indexers, trackers, Usenet-providers, catalogusaanbieders of accounts: niets. Alle bronnen zijn mocks.
+- Echte Prowlarr, MediaGuard, Sonarr, Radarr, SABnzbd, qBittorrent of Emby: niets.
+- MediaGuards stand `direct` met de MSO-feeds als indexers (strategie C) is niet end-to-end beproefd.
+- De Prowlarr-overstap is niet als geheel tegen de teststack doorlopen (geen `tests/stack/ie_overstap.py`), en de
+  pariteitsproef en de proef "verse installatie zonder Prowlarr" bestaan niet.
+- De bestaande schermproef (Playwright) opent de indexerschermen en het overzicht met het nieuwe beheer erop
+  (opmaak, toegankelijkheid, geen foutstaat), maar geen browsertest doorloopt de nieuwe handelingen.
+- De prestatiemeting meet niet de engine, de worker of de database.
+- Gegevensherstel met gevulde nieuwe tabellen is niet apart beproefd.
+- Geen beveiligingsaudit van het geheel; die volgt in golf 3B.
+- Geen review door een reviewer in deze golf.
+
 ## 0e. Aanvulling 1.6.0 — echte oorzaak, eerlijke doelen, veiligheid en onderhoud (9 nov 2026)
 
 Gebouwd als acht werkpakketten (zie `docs/dev/PLAN-1.6.0.md` en `docs/dev/v160/*.md`). Elk pakket is apart

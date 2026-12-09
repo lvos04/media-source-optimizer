@@ -18,6 +18,57 @@ Zie [docs/HARDWARE_ACCEPTANCE.md](docs/HARDWARE_ACCEPTANCE.md).
 | Containerstack (gebouwde images + 7 mocks) smoke/e2e | **19 / 19 geslaagd** | `docs/test-evidence/stack-smoke-report.md` |
 | Playwright (15 schermen × donker/licht × 1440/390 + toetsenbord, alleen-lezen, login) | **68 / 68 geslaagd** | `docs/test-evidence/playwright.log`, `docs/screenshots/` (60 png) |
 
+## 0g. Prowlarr-vervanging — golf 3A-plus: open gaten gedicht (9 dec 2026)
+
+**Status: Bezig.** Branch `feat/prowlarr-vervanging`, nog niet uitgebracht. De volledige set draait op de externe
+Forgejo-CI; het nummer en de uitkomst van de run op de eindcommit staan in het golfrapport 3A-plus (dit bestand kan
+zijn eigen run niet noemen). Lokaal is alleen de kernsuite tegen een wegwerp-PostgreSQL gedraaid, zonder build.
+
+### Wat er bij kwam
+
+| Onderdeel | Proef | Soort |
+|---|---|---|
+| `search.native_engine` standaard aan | `test_search_service.py` en `test_newznab_server.py` draaien elke proef op beide paden (`engine` en `direct`); `test_release_gate.py` de HTTP-proeven; `test_indexers_direct.py` heeft een eigen proef voor limiet en quotum op de engine | **mock**: Newznab/Torznab/Spotweb-simulators over lokale HTTP |
+| Back-up en herstel van de 14 tabellen 0700–0770 | `apps/core/tests/test_backup_indexer_tables.py`: alle 14 tabellen en de nieuwe kolommen van `direct_indexers` gevuld, back-up, wissen, herstel, rij voor rij gelijk | echte PostgreSQL 16 van de testomgeving; geen echte NAS |
+| Meegeleverde voorbeeldcatalogus | `test_indexer_discovery_catalog.py`, `test_indexer_discovery_workflow.py` | geen netwerk: voorbeeldadressen worden nooit bevraagd |
+| Keten (a) verse installatie zonder Prowlarr | `apps/core/tests/unit/test_prowlarr_replacement_e2e.py` | **mock**: indexers zijn simulators in het testproces |
+| Keten (b) strategie C: feeds, herstelzoekopdracht, kringregel | idem | **mock**: Sonarr, Radarr en MediaGuard zijn een testclient met User-Agent en afnemerssleutel |
+| Keten (c) overstap in 13 stappen en volledige terugval | idem | **mock**: Prowlarr is `MockProwlarr`; de back-up van stap 2 is echt (PostgreSQL) |
+| Keten (d) herstart, definitie-terugval, databaseherstel | idem | **mock**-indexers; "herstart" is het opnieuw opbouwen van de runtime, geen containerherstart |
+
+### Aangepaste bestaande proeven (met reden)
+
+De engine wijkt op een paar punten bewust af van de directe client. Waar een bestaande proef dat raakte, is de proef
+op beide paden gezet en de verwachting voor het engine-pad benoemd; geen veiligheidsproef is afgezwakt.
+
+| Proef | Verschil op het engine-pad |
+|---|---|
+| status bij HTTP 500 | de engine meldt `unavailable`, de directe client `error` |
+| ontdubbelen | de engine vraagt één keer per upstream-adres en voegt samen op titel plus exacte grootte; de proef gebruikt daarom een eigen simulator per bron |
+| `X-MSO-Trace` | de engine stuurt de kop nooit naar een vreemde indexer; de kringregel werkt op de bron-graaf |
+| limiet en quotum | eigen proef voor de engine (zoekcache, daarna `rate_limited`); de oude proef staat vast op de directe client |
+| magnet-doorverwijzing | de engine eist een geldige infohash in de bewaarde release |
+
+### Lokaal (kernsuite, wegwerp-PostgreSQL 16, geen build)
+
+| Commando | Slotregel | Exit |
+|---|---|---|
+| `ruff check apps/core apps/mocks tests/stack scripts` | `All checks passed!` | 0 |
+| `python scripts/bronkopie.py controleer` | kopieën in orde | 0 |
+| `pytest -p no:warnings` in `apps/core` | `2 failed, 2630 passed, 3 skipped, 1 xfailed, 7 subtests passed in 544.54s`; de 2 fouten zijn `test_ci_werkbranch.py::test_release_weigert_ongepinde_checkout_voor_publicatie` en komen door de lokale omgeving (geen `python`-commando), niet door deze wijziging | 1 |
+| `pytest tests/unit/test_prowlarr_replacement_e2e.py` | `4 passed` | 0 |
+
+### NIET GEVALIDEERD
+
+- Echte TrueNAS, echte indexers, trackers, providers, Prowlarr, MediaGuard, Sonarr, Radarr, Emby: niets.
+- De ketenproeven draaien op kernniveau met simulators in het testproces. De stackproeven (`tests/stack/ie_pariteit.py`,
+  `ie_overstap.py`) en de uitbreiding van de MediaGuard-contractproef met de stand `direct` bestaan niet.
+- De pariteitsproef (native tegenover de Prowlarr-simulator per categorie) bestaat niet.
+- De meegeleverde catalogus bevat alleen voorbeelden; ontdekking van een echte bron is niet beproefd.
+- De gezondheidstest van de ontdekking en de schaduwvergelijking van de overstap gebruiken in productie nog de
+  directe Newznab-client; in de ketenproeven lopen ze via de engine (ingevoegd via de bestaande haken).
+- Geen browsertest doorloopt de nieuwe handelingen. Geen beveiligingsaudit; die volgt in golf 3B.
+
 ## 0f. Eigen indexer-engine en Prowlarr-vervanging — golf 3A (9 dec 2026)
 
 **Status: Bezig.** Branch `feat/prowlarr-vervanging`, nog niet uitgebracht. Alle suites hieronder draaiden op de

@@ -37,7 +37,7 @@ Prioriteit, minimum seeders en uitsluiting per bron regelt MSO.
 
 | Onderdeel | Code | Wat het doet |
 |---|---|---|
-| Feeds | `apps/core/mso/features/newznab_server/` | `/newznab/api` en `/torznab/api` met consumentsleutels en limieten; met `search.native_engine` aan (standaard uit) loopt de zoekvraag via de eigen engine |
+| Feeds | `apps/core/mso/features/newznab_server/` | `/newznab/api` en `/torznab/api` met consumentsleutels en limieten; met `search.native_engine` aan (standaard aan sinds golf 3A-plus) loopt de zoekvraag via de eigen engine |
 | Zoekdienst | `apps/core/mso/features/search/`, `search_orchestrator/` | met `search.native_engine` aan: uitwaaieren over eigen indexers via de engine; Prowlarr blijft een bron zolang die aan staat |
 | Herstelresultaat | `apps/core/mso/features/recovery/result.py` | `RecoveryResult`, zie §3 |
 | Stand in het overzicht | `apps/core/mso/features/overview/api.py` | blok `indexer_engine.mediaguard_sync` |

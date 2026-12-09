@@ -13,7 +13,7 @@ Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat 
 - **Definities:** veilige subset met eigen ontleder en bijwerkbeheer met proefstand en terugval (0710). Er zijn
   geen definities meegeleverd.
 - **Ontdekking:** vertrouwde catalogus met acht toegangsklassen en "Wacht op jou" (0720). De meegeleverde
-  catalogus is leeg; er is geen vrije ontdekking op internet. Zie `AUTONOMOUS_INDEXER_DISCOVERY.md`.
+  catalogus bevat alleen voorbeeldregels; er is geen vrije ontdekking op internet. Zie `AUTONOMOUS_INDEXER_DISCOVERY.md`.
 - **Scores en zoekprofielen:** zeventien dimensies met uitleg; zeven zoekprofielen, hooguit 16 bronnen per
   zoekvraag.
 - **Indexeronderhoud:** hoofdschakelaar "Laat MSO mijn indexers automatisch beheren", vier modi (standaard
@@ -25,8 +25,18 @@ Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat 
 - **MediaGuard:** strategie C: de bestaande feeds `/newznab/api` en `/torznab/api` via MediaGuards stand `direct`,
   zonder wijziging in MediaGuard; herstel levert `recovery_result` (`recovery-result/1`). Zie
   `MEDIAGUARD_NATIVE_INTEGRATION.md`.
-- **Zoekdienst, feeds en herstel** kunnen via de eigen engine lopen: nieuwe instelling `search.native_engine`,
-  **standaard uit**. Prowlarr blijft een bron zolang die aan staat.
+- **Zoekdienst, feeds en herstel** lopen via de eigen engine: instelling `search.native_engine`, sinds golf
+  3A-plus **standaard aan**. Een verse installatie zoekt zonder Prowlarr; Prowlarr blijft een bron zolang die
+  gekoppeld is en aan staat. Uitzetten brengt de directe client terug. Gedrag dat hierdoor verandert: één verzoek
+  per upstream-adres per zoekvraag, een zoekcache van 5 minuten, HTTP 5xx als "niet beschikbaar", samenvoegen op
+  titel plus exacte grootte, en geen `X-MSO-Trace` naar vreemde indexers. Een open indexer zonder sleutel wordt
+  zonder sleutel bevraagd; meer indexers achter één host wachten op een vrije plek in plaats van te falen.
+- **Meegeleverde catalogus:** 9 eigen voorbeeldregels (clean-room, GPL-3.0-only) per protocolsoort en klasse K1–K6
+  op gereserveerde namen. Ze worden getoond, nooit beproefd. Geen echte bron, niets uit Jackett of Prowlarr.
+- **Back-up en herstel:** de 14 tabellen van 0700–0770 gaan volledig mee in de dump; nu met een hersteltest op
+  een echte PostgreSQL.
+- **Ketenproeven (mock):** verse installatie zonder Prowlarr, strategie C, overstap in dertien stappen met
+  volledige terugval, herstart en definitie-terugval (`apps/core/tests/unit/test_prowlarr_replacement_e2e.py`).
 - **Overzicht:** `GET /api/v1/overview` heeft het blok `indexer_engine`.
 - **Web-UI:** indexerbeheer op de schermen NZB-indexers en Torrent-indexers, indexertegels op het overzicht en één
   vinkje in de setup. De schermen gebruiken exact de routes en vormen van de kern (golf 3A).

@@ -88,11 +88,23 @@ Deze routes staan bewust nog niet in de OpenAPI-export (`include_in_schema=False
 
 ## 7. Grenzen van wat er nu is
 
-- De eigen engine in de zoekdienst staat **standaard uit** (`search.native_engine`). Ontdekte en geactiveerde
-  indexers doen pas mee aan zoekvragen via de engine als een beheerder die instelling aanzet.
-- **De meegeleverde catalogus is leeg** (`BUNDLED` in `discovery/catalog.py`). Er komt pas een bron in met een
-  volledige herkomstregel en een nagelezen, verenigbare licentie (checklist L-1, S3-4). Tot dan ontdekt MSO alleen
-  wat een beheerder zelf als catalogus aanlevert. Niets uit Jackett of Prowlarr is overgenomen.
+- De eigen engine in de zoekdienst staat sinds golf 3A-plus **standaard aan** (`search.native_engine`). Ontdekte en
+  geactiveerde indexers doen dus direct mee aan zoekvragen, feeds en herstel, zonder Prowlarr. Een beheerder kan de
+  instelling uitzetten; dan loopt alles weer via de bestaande directe client.
+- **De meegeleverde catalogus bevat alleen voorbeeldregels** (`discovery/bundled.py`, 9 regels). Het is eigen werk
+  (clean-room) onder GPL-3.0-only, met per regel een herkomstregel en SHA-256: één voorbeeld per protocolsoort
+  (Newznab, Torznab, Spotweb, RSS; klasse K1) en één per klasse K2 tot en met K6. De adressen zijn gereserveerde
+  documentatienamen (`.example`) die niet bestaan. Een voorbeeldregel (`access.example`) wordt getoond met zijn
+  klasse en uitleg, maar nooit beproefd, nooit voorgesteld en er gaat geen verzoek naar toe. Er staat geen K8-bron
+  in, geen bron met een challenge of CAPTCHA, en niets is overgenomen uit Jackett, Prowlarr of Cardigann.
+- **Een verse installatie ontdekt dus nog geen echte bron uit zichzelf.** Echte bronnen komen uit een catalogus die
+  een beheerder aanlevert of uit een vertrouwd kanaal, elk met een eigen herkomstregel en verenigbare licentie
+  (checklist L-1, S3-4). Met zo'n catalogus loopt het pad ontdekt → proef → actief → zoeken zonder Prowlarr; dat
+  is beproefd tegen simulators (`test_prowlarr_replacement_e2e.py`, mock).
+- Een RSS-regel uit een catalogus kan nog niet als indexer worden aangemaakt ("adapter rss is nog niet
+  beschikbaar"); de adapter bestaat in de engine, de koppeling met de ontdekking nog niet.
+- Een open indexer zonder sleutel wordt door de engine zonder sleutel bevraagd; een bron die toch een sleutel wil,
+  meldt zelf de inlogfout en komt dan in "Wacht op jou".
 - Het onderhoud beheert alleen eigen indexers (`direct:<slug>`). Bronnen die via Prowlarr lopen blijven buiten het
   automatisch beheer.
 - De toestemmingsvraag van het onderhoud toont de technische naam van de indexer (de slug), niet het label.

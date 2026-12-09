@@ -1,0 +1,447 @@
+"""Workflow in 15 stappen en de levenscyclus (architectuur §5.3).
+
+``ontdekt → wacht_op_jou → proef → actief → (quarantaine | uit)``. Elke overgang is een auditregel. Automatische
+handelingen (aanmaken, activeren, uitzetten) gebeuren alleen als ``state.automation_allowed()`` waar is: beheermodus
+of hoger, niet gepauzeerd, geen noodrem. Controles en voorstellen lopen altijd door. Er wordt nooit iets verwijderd.
+
+Stappen 1–4 (laden, integriteit, herkomst, klasse) staan in ``catalog.py``. Wat andere sporen leveren (schaduwzoeken,
+proefbeoordeling uit de scores, het gat voor betaaladvies) komt binnen via ``Hooks``.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from urllib.parse import urlsplit
+
+from fastapi import HTTPException
+
+from mso import settings_registry as sr
+from mso import state
+from mso.audit import audit
+from mso.connectors import base as cb
+from mso.db import Database, get_db, jsonb
+from mso.features.discovery import catalog, inbox
+from mso.features.discovery.settings import PREF_FREE_FIRST, PREF_MANUAL
+from mso.features.indexers import registry
+from mso.security import redact
+from mso.vault import get_vault
+
+LOGGER = logging.getLogger(__name__)
+DECAY = "verval"  # reden van een actieve bron die tijdelijk terug is naar proef
+DOWNLOADER = {"usenet": "sabnzbd", "torrent": "qbittorrent"}
+SOURCE_KINDS = {"usenet": ["nzb_indexer", "spotweb"], "torrent": ["torrent_indexer"]}
+PROPOSAL_KINDS = ("account_nodig", "keuze_nodig", "voorwaarden", "betaling_overwegen")
+
+
+class Stale(HTTPException):
+    """De stand is intussen door iemand anders gewijzigd; er is niets overschreven."""
+
+    def __init__(self) -> None:
+        super().__init__(409, detail="De stand van deze bron is intussen gewijzigd; probeer het opnieuw")
+
+
+def _probe(e: dict[str, Any]) -> dict[str, Any]:
+    """Stap 10 met de bestaande indexerclient (alleen lezen): capabilities en een kleine testvraag."""
+    row = registry.get_row(e["direct_slug"])
+    if row is None:
+        return {"ok": False, "status": "missing", "message": "de indexer bestaat niet meer"}
+    return registry.test(row)
+
+
+def _assess(e: dict[str, Any]) -> str:
+    """Stap 12 zonder scores: ``promote`` | ``extend`` | ``reject`` | ``wait``.
+
+    shortcut: telt alleen goede en mislukte controles; de proefbeoordeling uit Scoring §6.4 komt hier via Hooks.
+    """
+    recovering = e["reason"].startswith(DECAY)
+    if not recovering and e["trial_until"] and e["trial_until"] > datetime.now(UTC):
+        return "wait"
+    need = 1 if recovering else int(sr.get("discovery.trial_min_ok"))
+    if e["ok_probes"] >= need and e["consecutive_failures"] == 0:
+        return "promote"
+    if not recovering and e["consecutive_failures"] >= int(sr.get("discovery.failures_before_disable")):
+        return "reject"
+    return "extend"
+
+
+def _nothing(e: dict[str, Any]) -> None:
+    return None
+
+
+@dataclass
+class Hooks:
+    probe: Callable[[dict[str, Any]], dict[str, Any]] = _probe
+    assess: Callable[[dict[str, Any]], str] = _assess
+    # stap 11: begrensde schaduwmeting; zonder zoekorchestrator gebeurt er niets
+    shadow: Callable[[dict[str, Any]], Any] = _nothing
+    # onderbouwing van een aantoonbaar gat (§13) of None: geen meting → geen uitspraak
+    gap: Callable[[dict[str, Any]], str | None] = _nothing
+
+
+# ------------------------------------------------------------------ stand opslaan
+def _save(db: Database, e: dict[str, Any], actor: str, *, lifecycle: str | None = None, reason: str | None = None,
+          close: tuple[str, ...] | None = None, close_status: str = "vervallen", **cols: Any) -> None:
+    """Schrijf de stand van één regel; bij een overgang hoort een auditregel. Optimistisch vergrendeld."""
+    old = e["lifecycle"]
+    new = {**e, **cols, "lifecycle": lifecycle or old, "reason": e["reason"] if reason is None else reason}
+    with db.tx() as conn:
+        row = conn.execute(
+            "UPDATE discovery_state SET lifecycle=%(lifecycle)s, reason=%(reason)s, approved=%(approved)s, "
+            "owner_disabled=%(owner_disabled)s, duplicate_of=%(duplicate_of)s, direct_slug=%(direct_slug)s, "
+            "trial_until=%(trial_until)s, ok_probes=%(ok_probes)s, consecutive_failures=%(consecutive_failures)s, "
+            "last_probe_at=%(last_probe_at)s, last_error=%(last_error)s, updated_at=clock_timestamp() "
+            "WHERE catalog_id=%(id)s AND updated_at=%(state_version)s RETURNING updated_at", new).fetchone()
+        if row is None:
+            raise Stale()
+        if close is not None:
+            inbox.close_items(conn, e["id"], close or None, status=close_status, actor=actor)
+        if new["lifecycle"] != old:
+            audit(actor, "discovery.lifecycle", f"{e['label']}: {old} → {new['lifecycle']} ({new['reason']})",
+                  target=e["id"], detail={"van": old, "naar": new["lifecycle"], "reden": new["reason"],
+                                          "klasse": e["access_class"]}, conn=conn)
+    e.update(new, state_version=row["updated_at"])
+
+
+def _ask(db: Database, e: dict[str, Any], kind: str, why: str | None = None) -> bool:
+    with db.tx() as conn:
+        return inbox.open_item(conn, e["id"], kind, e["label"], why=why, **({"yields": why} if why else {}))
+
+
+def _set_enabled(e: dict[str, Any], enabled: bool) -> None:
+    if e["direct_slug"] and registry.get_row(e["direct_slug"]) is not None:
+        registry.save({"enabled": enabled}, slug=e["direct_slug"])
+
+
+def _has_key(e: dict[str, Any]) -> bool:
+    return get_vault().has(registry.vault_name(e["id"]))
+
+
+def _trial_end() -> datetime:
+    return datetime.now(UTC) + timedelta(days=int(sr.get("discovery.trial_days")))
+
+
+# ------------------------------------------------------------------ stappen 5–7
+def _host(url: str) -> str:
+    host = (urlsplit(url).hostname or "").lower()
+    return re.sub(r"^(www|api)\.", "", host)
+
+
+def _norm(label: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", label.lower())
+
+
+def _unsuitable(e: dict[str, Any]) -> str | None:
+    """Stap 5: None als de regel bij deze installatie past, anders de reden."""
+    if not cb.is_configured(DOWNLOADER[e["protocol"]]):
+        return f"geen downloader voor {e['protocol']} gekoppeld"
+    if not e["categories"]:
+        return "geen categorie die bij de bibliotheek past"
+    if not e["scopes"]:
+        return "geen scope normal of anime"
+    required = sr.get("search.required_languages") if "search.required_languages" in sr.REGISTRY else []
+    if required and e["languages"] and not set(required) & set(e["languages"]):
+        return "taal past niet bij de vereiste talen"
+    return None
+
+
+def _known(db: Database, rows: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
+    """Wat er al is (stap 6): hosts en namen van bestaande bronnen, en de eerste catalogusregel per host."""
+    own = {e["direct_slug"] for e in rows if e["direct_slug"]}
+    hosts: dict[str, str] = {}
+    slugs: dict[str, str] = {}
+    for r in registry.list_rows():
+        if r["slug"] not in own:
+            hosts[_host(r["url"])] = slugs[r["slug"]] = f"direct:{r['slug']}"
+    labels = {
+        _norm(r["label"]): r["id"]
+        for r in db.fetchall("SELECT id, label FROM sources WHERE origin IN ('prowlarr', 'direct') "
+                             "AND NOT COALESCE((meta->>'removed')::boolean, false)")
+        if r["id"].split(":", 1)[-1] not in own
+    }
+    first: dict[str, str] = {}
+    for e in sorted(rows, key=lambda r: (-catalog.TRUST_ORDER.index(r["trust"]), r["id"])):
+        if e["present"] and e["access_class"] != "K8":
+            first.setdefault(_host(e["url"]), e["id"])
+    return {"hosts": hosts, "slugs": slugs, "labels": labels, "first": first}
+
+
+def _duplicate(e: dict[str, Any], known: dict[str, dict[str, str]]) -> str | None:
+    host = _host(e["url"])
+    other = known["first"].get(host)
+    return (known["slugs"].get(e["id"]) or known["hosts"].get(host) or known["labels"].get(_norm(e["label"]))
+            or (f"catalogus:{other}" if other and other != e["id"] else None))
+
+
+def _requirements(db: Database, e: dict[str, Any], pref: str, hooks: Hooks) -> list[tuple[str, str | None]] | None:
+    """Stap 7: de handelingen van de eigenaar die nog ontbreken (leeg = automatisch pad), of None als MSO voor deze
+    klasse en voorkeur niets voorstelt."""
+    cls, approved = e["access_class"], e["approved"]
+    if db.scalar("SELECT count(*) FROM discovery_inbox WHERE catalog_id=%s AND kind='sleutel_verlopen' "
+                 "AND status='open'", (e["id"],)):
+        return [("sleutel_verlopen", None)]
+    terms: list[tuple[str, str | None]] = []
+    if e["access"].get("terms_acceptance") and not approved:
+        terms.append(("voorwaarden", None))
+    if cls == "K1":
+        return [("keuze_nodig", None)] if pref == PREF_MANUAL and not approved else terms
+    if cls in ("K2", "K3") or (cls in ("K4", "K6") and approved):
+        return ([] if _has_key(e) else [("account_nodig", None)]) + terms
+    if cls == "K4":
+        gap = hooks.gap(e) if pref == PREF_FREE_FIRST else None
+        return [("betaling_overwegen", gap)] if gap else None
+    if cls == "K7":
+        return [] if approved else [("keuze_nodig", None)]
+    return None  # K5 en K6 zonder keuze: alleen tonen
+
+
+def _may_promote(e: dict[str, Any], pref: str | None) -> bool:
+    """Stap 13. ``pref`` None = een beheerder activeert zelf."""
+    cls = e["access_class"]
+    if e["owner_disabled"] and pref is not None:
+        return False
+    if e["access"].get("terms_acceptance") and not e["approved"]:
+        return False
+    if cls == "K1":
+        return pref != PREF_MANUAL or e["approved"]
+    if cls in ("K2", "K3"):
+        return _has_key(e)
+    if cls == "K4":
+        return e["approved"] and _has_key(e)
+    if cls == "K7":
+        return e["approved"] and e["trust"] == "beheerder"
+    return False  # K5: geen actie; K6: verplichtingen zijn nog geen vergrendelde grens; K8: nooit
+
+
+def _last_working(db: Database, e: dict[str, Any]) -> bool:
+    own = registry.source_id({"kind": e["adapter"], "slug": e["direct_slug"]})
+    return not db.scalar("SELECT count(*) FROM sources WHERE enabled AND kind = ANY(%s::text[]) AND id <> %s",
+                         (SOURCE_KINDS[e["protocol"]], own))
+
+
+# ------------------------------------------------------------------ één regel door de workflow
+def _process(db: Database, e: dict[str, Any], pref: str, auto: bool, hooks: Hooks,
+             known: dict[str, dict[str, str]], steps: Counter[str]) -> None:
+    actor = "mso"
+    if e["access_class"] == "K8":
+        steps["4_geblokkeerd"] += 1
+        with db.tx() as conn:  # een geblokkeerde bron wordt nooit voorgesteld
+            inbox.close_items(conn, e["id"], PROPOSAL_KINDS)
+        if e["lifecycle"] in ("wacht_op_jou", "proef", "actief"):
+            _ask(db, e, "quarantaine_beoordelen", e["class_reason"])
+            if auto:
+                _set_enabled(e, False)
+                _save(db, e, actor, lifecycle="quarantaine", reason="geblokkeerd: " + e["class_reason"],
+                      close=PROPOSAL_KINDS)
+        return
+    if e["lifecycle"] in ("uit", "quarantaine"):
+        return
+
+    if e["lifecycle"] in ("ontdekt", "wacht_op_jou"):
+        parked = _unsuitable(e)
+        if parked:
+            steps["5_ongeschikt"] += 1
+        duplicate = None if parked else _duplicate(e, known)
+        if duplicate:
+            steps["6_dubbel"] += 1
+            parked = f"al aanwezig als {duplicate}"
+        needs = None if parked else _requirements(db, e, pref, hooks)
+        if needs is None:
+            parked = parked or "geen voorstel voor deze klasse of voorkeur"
+            if (e["lifecycle"], e["reason"], e["duplicate_of"]) != ("ontdekt", parked, duplicate):
+                _save(db, e, actor, lifecycle="ontdekt", reason=parked, duplicate_of=duplicate, close=())
+            return
+        if needs:
+            steps["7_wacht_op_eigenaar"] += 1
+            steps["8_inbox_nieuw"] += sum(_ask(db, e, kind, why) for kind, why in needs)
+            waiting_for = "wacht op: " + ", ".join(kind for kind, _ in needs)
+            if (e["lifecycle"], e["reason"]) != ("wacht_op_jou", waiting_for):
+                _save(db, e, actor, lifecycle="wacht_op_jou", reason=waiting_for, duplicate_of=None)
+            return
+        blocked = (f"adapter {e['adapter']} is nog niet beschikbaar" if e["adapter"] not in registry.KIND_PROTOCOL
+                   else None if auto else "wacht op beheermodus (of pauze of noodrem actief)")
+        if blocked:
+            if e["reason"] != blocked:
+                _save(db, e, actor, reason=blocked, close=PROPOSAL_KINDS, close_status="afgehandeld")
+            return
+        # stap 9: aanmaken in de stand proef, uit voor productiezoekvragen
+        registry.save({"kind": e["adapter"], "label": e["label"], "url": e["url"], "api_path": e["api_path"],
+                       "enabled": False, "scopes": list(e["scopes"]), "private": e["access_class"] in ("K5", "K6"),
+                       "daily_quota": int(e["access"].get("daily_quota") or 0)}, slug=e["id"])
+        _save(db, e, actor, lifecycle="proef", reason="proefperiode gestart", direct_slug=e["id"],
+              trial_until=_trial_end(), ok_probes=0, consecutive_failures=0, duplicate_of=None,
+              close=PROPOSAL_KINDS, close_status="afgehandeld")
+        steps["9_proef"] += 1
+
+    if not e["direct_slug"]:
+        return
+    # stap 10: gezondheid en capabilities (alleen lezen, in elke modus)
+    was_active = e["lifecycle"] == "actief"
+    result = hooks.probe(e)
+    steps["10_gecontroleerd"] += 1
+    ok = bool(result.get("ok"))
+    status = str(result.get("error_status") or result.get("status") or "")
+    probe = {"last_probe_at": datetime.now(UTC), "ok_probes": e["ok_probes"] + 1 if ok else e["ok_probes"],
+             "consecutive_failures": 0 if ok else e["consecutive_failures"] + 1,
+             "last_error": None if ok else redact(str(result.get("message") or status))[:500]}
+    if status == "challenge_required":  # MSO stopt en meldt het; er wordt niets opgelost of omzeild
+        _ask(db, e, "challenge_gevraagd")
+        if auto:
+            _set_enabled(e, False)
+        _save(db, e, actor, lifecycle="quarantaine" if auto else None,
+              reason="challenge gevraagd" if auto else None, **probe)
+        return
+    if status in ("auth_error", "auth_failed"):
+        _ask(db, e, "sleutel_verlopen")
+        if auto:
+            _set_enabled(e, False)
+        _save(db, e, actor, lifecycle="wacht_op_jou" if auto else None,
+              reason="wacht op: sleutel_verlopen" if auto else None, **probe)
+        return
+    _save(db, e, actor, **probe)
+    if not auto:
+        return
+
+    if was_active:  # stap 14: bewaken; bij verval tijdelijk terug naar proef
+        if e["consecutive_failures"] >= int(sr.get("discovery.failures_before_disable")):
+            if _last_working(db, e):
+                steps["14_laatste_bron_blijft_aan"] += 1
+                return
+            _set_enabled(e, False)
+            _save(db, e, actor, lifecycle="proef", reason=f"{DECAY}: {e['last_error']}", ok_probes=0,
+                  trial_until=datetime.now(UTC))
+            steps["14_tijdelijk_uit"] += 1
+        return
+
+    steps["11_schaduw" if hooks.shadow(e) else "11_schaduw_overgeslagen"] += 1
+    verdict = hooks.assess(e)  # stap 12
+    if verdict == "promote":
+        if not _may_promote(e, pref):
+            if e["reason"] != "wacht op jouw keuze":
+                _save(db, e, actor, reason="wacht op jouw keuze")
+            return
+        recovered = e["reason"].startswith(DECAY)
+        _save(db, e, actor, lifecycle="actief", reason="hersteld" if recovered else "proef goed doorlopen")
+        _set_enabled(e, True)
+        steps["13_actief"] += 1
+    elif verdict == "reject":  # stap 15: uitzetten met reden, nooit verwijderen
+        _save(db, e, actor, lifecycle="uit", reason=f"proef afgewezen: {e['last_error']}", close=())
+        steps["15_uit"] += 1
+    elif verdict == "extend":
+        _save(db, e, actor, trial_until=_trial_end())
+        steps["12_verlengd"] += 1
+
+
+def run(trigger: str = "handmatig", hooks: Hooks | None = None, db: Database | None = None) -> dict[str, Any]:
+    """Eén ontdekkingsronde over alle catalogusregels. Eén kapotte regel houdt de ronde niet tegen."""
+    db = db or get_db()
+    hooks = hooks or Hooks()
+    run_id = db.scalar("INSERT INTO discovery_runs(trigger) VALUES (%s) RETURNING id", (trigger,))
+    steps: Counter[str] = Counter()
+    if catalog.BUNDLED["entries"]:
+        steps["1_geladen"] = catalog.load_bundled(db)["loaded"]
+    pref = str(sr.get("indexers.onboarding_preference"))
+    auto = state.automation_allowed()
+    rows = catalog.entries(db)
+    known = _known(db, rows)
+    for e in rows:
+        if not e["present"]:
+            continue
+        try:
+            _process(db, e, pref, auto, hooks, known, steps)
+        except Stale:
+            steps["overgeslagen_gewijzigd"] += 1
+        except Exception as exc:
+            LOGGER.warning("ontdekking: regel %s overgeslagen (%s)", e["id"], type(exc).__name__)
+            steps["fouten"] += 1
+    result = {"run_id": run_id, "trigger": trigger, "preference": pref, "automation": auto,
+              "entries": len(rows), "steps": dict(sorted(steps.items()))}
+    db.execute("UPDATE discovery_runs SET finished_at=now(), steps=%s WHERE id=%s",
+               (jsonb({k: result[k] for k in ("preference", "automation", "entries", "steps")}), run_id))
+    return result
+
+
+# ------------------------------------------------------------------ handelingen van een beheerder
+def _get(db: Database, catalog_id: str) -> dict[str, Any]:
+    e = catalog.entry(catalog_id, db)
+    if e is None:
+        raise HTTPException(404, detail="Onbekende catalogusregel")
+    return e
+
+
+def _refuse(e: dict[str, Any], *classes: str) -> None:
+    if e["access_class"] == "K8":
+        raise HTTPException(409, detail="Deze bron is geblokkeerd (K8) en is niet te activeren: " + e["class_reason"])
+    if e["access_class"] in classes:
+        raise HTTPException(409, detail=f"Voor klasse {e['access_class']} onderneemt MSO deze handeling niet")
+
+
+def choose(catalog_id: str, actor: str, db: Database | None = None) -> dict[str, Any]:
+    """De eigenaar kiest voor deze bron (en aanvaardt daarmee zelf de voorwaarden of verplichtingen)."""
+    db = db or get_db()
+    e = _get(db, catalog_id)
+    _refuse(e, "K5")
+    _save(db, e, actor, approved=True, close=("keuze_nodig", "voorwaarden", "betaling_overwegen"),
+          close_status="afgehandeld")
+    audit(actor, "discovery.choice", f"Gekozen voor {e['label']} ({e['access_class']})", target=e["id"])
+    return e
+
+
+def set_secret(catalog_id: str, value: str, actor: str, db: Database | None = None) -> dict[str, Any]:
+    """Sleutel of cookie van de eigenaar naar de kluis (``indexer.<slug>.api_key``); nooit in een tabel of log."""
+    db = db or get_db()
+    e = _get(db, catalog_id)
+    _refuse(e, "K5")
+    if registry.get_row(e["id"]) is not None and e["direct_slug"] != e["id"]:
+        raise HTTPException(409, detail="Er bestaat al een eigen indexer met deze naam; de sleutel is niet gewijzigd")
+    get_vault().set(registry.vault_name(e["id"]), value)
+    with db.tx() as conn:
+        inbox.close_items(conn, e["id"], ("account_nodig", "sleutel_verlopen"), status="afgehandeld", actor=actor)
+        audit(actor, "discovery.secret_set", f"Sleutel ingevoerd voor {e['label']}", target=e["id"], conn=conn)
+    return e
+
+
+def activate(catalog_id: str, actor: str, db: Database | None = None) -> dict[str, Any]:
+    db = db or get_db()
+    e = _get(db, catalog_id)
+    _refuse(e, "K5", "K6")
+    state.require_manage_mode()
+    if e["lifecycle"] != "proef" or not e["direct_slug"]:
+        raise HTTPException(409, detail="Alleen een bron in de stand proef kan worden geactiveerd")
+    e["approved"] = True  # deze handeling ís de keuze
+    if not _may_promote(e, None):
+        raise HTTPException(409, detail="Voer eerst de sleutel in; zonder sleutel kan deze bron niet aan")
+    _save(db, e, actor, lifecycle="actief", reason="geactiveerd door een beheerder", owner_disabled=False,
+          close=PROPOSAL_KINDS, close_status="afgehandeld")
+    _set_enabled(e, True)
+    return e
+
+
+def disable(catalog_id: str, actor: str, reason: str, db: Database | None = None) -> dict[str, Any]:
+    """Uitzetten met reden (nooit verwijderen). Een door de eigenaar uitgezette bron gaat nooit vanzelf weer aan."""
+    db = db or get_db()
+    e = _get(db, catalog_id)
+    _set_enabled(e, False)
+    _save(db, e, actor, lifecycle="uit", reason=f"uitgezet door een beheerder: {reason}", owner_disabled=True,
+          close=())
+    return e
+
+
+def reactivate(catalog_id: str, actor: str, db: Database | None = None) -> dict[str, Any]:
+    """Terug uit ``uit`` of ``quarantaine`` naar proef (of ontdekt als er nog geen indexer is)."""
+    db = db or get_db()
+    e = _get(db, catalog_id)
+    _refuse(e)
+    if e["lifecycle"] not in ("uit", "quarantaine"):
+        raise HTTPException(409, detail="Alleen een bron die uit staat of in quarantaine is kan terug")
+    has_row = bool(e["direct_slug"]) and registry.get_row(e["direct_slug"]) is not None
+    _save(db, e, actor, lifecycle="proef" if has_row else "ontdekt", reason="teruggezet door een beheerder",
+          owner_disabled=False, ok_probes=0, consecutive_failures=0, trial_until=_trial_end(),
+          direct_slug=e["direct_slug"] if has_row else None,
+          close=("quarantaine_beoordelen", "challenge_gevraagd"), close_status="afgehandeld")
+    return e

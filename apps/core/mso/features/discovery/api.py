@@ -59,6 +59,9 @@ def classes(_: Principal = Depends(require("viewer"))) -> dict[str, Any]:
                       for k, (n, m, a) in CLASSES.items()]}
 
 
+LIVE = "access->>'example' IS DISTINCT FROM 'true'"  # vaste tekst: een echte regel, geen meegeleverd voorbeeld
+
+
 @router.get("/catalog")
 def list_catalog(access_class: Klasse | None = None, protocol: Literal["usenet", "torrent"] | None = None,
                  lifecycle: Stand | None = None, _: Principal = Depends(require("viewer"))) -> dict[str, Any]:
@@ -75,9 +78,13 @@ def status(_: Principal = Depends(require("viewer"))) -> dict[str, Any]:
         "interval_h": int(sr.get("discovery.interval_h")),
         "automation": state.automation_allowed(),
         "by_lifecycle": {r["lifecycle"]: r["n"] for r in db.fetchall(
-            "SELECT lifecycle, count(*) AS n FROM discovery_state GROUP BY lifecycle")},
+            "SELECT s.lifecycle, count(*) AS n FROM discovery_state s LEFT JOIN indexer_catalog c "
+            f"ON c.id = s.catalog_id WHERE c.id IS NULL OR c.{LIVE} GROUP BY s.lifecycle")},
         "by_class": {r["access_class"]: r["n"] for r in db.fetchall(
-            "SELECT access_class, count(*) AS n FROM indexer_catalog WHERE present GROUP BY access_class")},
+            f"SELECT access_class, count(*) AS n FROM indexer_catalog WHERE present AND {LIVE} "
+            "GROUP BY access_class")},
+        # meegeleverde voorbeeldregels (``access.example``) staan apart en tellen niet mee in de totalen hierboven
+        "examples": int(db.scalar(f"SELECT count(*) FROM indexer_catalog WHERE present AND NOT {LIVE}") or 0),
         "waiting": inbox.waiting(db)["count"],
         "last_run": db.fetchone("SELECT * FROM discovery_runs ORDER BY id DESC LIMIT 1"),
     }
@@ -107,7 +114,7 @@ def costs(_: Principal = Depends(require("viewer"))) -> dict[str, Any]:
             "catalog_by_cost": {r["cost"]: r["n"] for r in get_db().fetchall(
                 "SELECT CASE WHEN access_class IN ('K1','K2','K3','K7') THEN 'gratis' WHEN access_class='K4' "
                 "THEN 'betaald' WHEN access_class='K8' THEN 'geblokkeerd' ELSE 'verplichting' END AS cost, "
-                "count(*) AS n FROM indexer_catalog WHERE present GROUP BY 1")},
+                f"count(*) AS n FROM indexer_catalog WHERE present AND {LIVE} GROUP BY 1")},
         },
         "usenet_providers": {
             "what": "het downloaden van artikelen (verbindingen, retentie, blokken)",

@@ -325,9 +325,13 @@ def test_proef_zonder_adapter_stuurt_geen_geheim_en_telt_401_niet_als_wacht_op_j
 def test_bestaande_rij_wordt_een_context_met_bestaand_adresbeleid(monkeypatch: pytest.MonkeyPatch) -> None:
     row = {"slug": "mijn-spotweb", "kind": "spotweb", "url": "http://spotweb.lan:8085/", "rate_per_min": 12,
            "daily_quota": 100}
-    ctx = health.context_for(row)
+    ctx = health.context_for({**row, "access_class": "K7"})  # eigen dienst op het LAN: alleen uitdrukkelijk K7
     assert (ctx.source_id, ctx.access_class, ctx.config.url) == ("spotweb:mijn-spotweb", "K7",
                                                                  "http://spotweb.lan:8085")
+    # audit N5, B2: zonder (of met lege) klasse de strengste publieke klasse, nooit stilzwijgend K7
+    assert health.context_for(row).access_class == "K1"
+    assert health.context_for({**row, "access_class": None}).access_class == "K1"
+    assert health.context_for({**row, "access_class": ""}).access_class == "K1"
     assert ctx.limits == RateSpec(per_minute=12, daily_quota=100)
     assert health.context_for({**row, "kind": "newznab"}).source_id == "direct:mijn-spotweb"
     monkeypatch.setattr(C, "ADAPTERS", {})

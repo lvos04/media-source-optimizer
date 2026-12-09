@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import pytest
+from msomocks import newznab as nz
 
 from mso.features.indexer_definitions import interpreter as I
 from mso.features.indexer_definitions import parser as P
@@ -234,7 +235,9 @@ def test_adres_buiten_de_definitie_wordt_geweigerd() -> None:
 # ------------------------------------------------------------------ de adapter
 def test_adapter_zoekt_leest_en_zet_om_naar_het_resultaatmodel() -> None:
     adapter = DefinitionAdapter(definitie())
-    ctx, verzoeken = context(lambda r: antwoord(PAGINA))
+    torrent = nz.torrent_bytes("mock-1", "Mock.Film.2024.1080p.WEB-DL-MOCK")
+    ctx, verzoeken = context(lambda r: antwoord(torrent, soort="application/x-bittorrent") if r.url.path == "/get"
+                             else antwoord(PAGINA))
     assert C.ADAPTERS["definition"] is DefinitionAdapter
     caps = adapter.capabilities(ctx)
     assert caps.search_modes == ("search",) and caps.categories == (2040, 5040)
@@ -252,6 +255,48 @@ def test_adapter_zoekt_leest_en_zet_om_naar_het_resultaatmodel() -> None:
     assert adapter.resolve_download(ctx, serie).magnet == serie.download_url
     opgehaald = adapter.resolve_download(ctx, film)
     assert opgehaald.kind == "torrent" and verzoeken[-1].url.path == "/get" and verzoeken[-1].url.params["id"] == "1"
+    assert opgehaald.body == torrent
+
+
+def test_adapter_keurt_het_downloadbestand_net_als_de_andere_adapters() -> None:
+    """Audit N5 (N5): ``resolve_download`` van de definitie-adapter gebruikt de keuring van ``BaseAdapter``:
+    soortcontrole van NZB/.torrent, de releasepoort en de validatie van een magnet (ook uit een doorverwijzing)."""
+    adapter = DefinitionAdapter(definitie())
+    antwoorden: dict[str, Any] = {}
+    ctx, _ = context(lambda r: antwoorden["get"] if r.url.path == "/get" else antwoord(PAGINA))
+    film, serie = adapter.parse(adapter.search(ctx, C.SearchQuery(q="mock film")))
+
+    def weigert(release: Any) -> EngineError:
+        with pytest.raises(EngineError) as fout:
+            adapter.resolve_download(ctx, release)
+        return fout.value
+
+    antwoorden["get"] = antwoord(b"<html>log eerst in</html>")                    # geen .torrent
+    assert weigert(film).status in ("parse_error", "blocked_by_policy")
+    antwoorden["get"] = antwoord(nz.torrent_bytes("x", film.title, files=[("setup.exe", 4096)]),
+                                 soort="application/x-bittorrent")                # uitvoerbare inhoud: releasepoort
+    fout = weigert(film)
+    assert fout.status == "blocked_by_policy" and "setup.exe" not in str(fout)
+    antwoorden["get"] = httpx.Response(302, headers={"location": "magnet:?xt=urn:btih:geen-geldige-hash"})
+    assert weigert(film).status in ("parse_error", "error")                       # onleesbare magnet: geweigerd
+    goed = "magnet:?xt=urn:btih:" + "b" * 40
+    antwoorden["get"] = httpx.Response(302, headers={"location": goed})
+    assert adapter.resolve_download(ctx, film).magnet == goed
+    film.infohash_v1 = "c" * 40                                                   # andere identiteit dan aangekondigd
+    antwoorden["get"] = httpx.Response(302, headers={"location": goed})
+    assert weigert(film).status == "parse_error"
+    serie.download_url = "magnet:?dn=zonder-hash"                                 # ook een magnet uit de pagina zelf
+    assert weigert(serie).status == "parse_error"
+    usenet = DefinitionAdapter(definitie())
+    nzb = C.EngineRelease(protocol="usenet", source_id="definition:proef", origin="direct", title="Mock.Film.2024",
+                          guid="g", download_url=BASIS + "/get?id=9", access_class="K1")
+    antwoorden["get"] = httpx.Response(302, headers={"location": goed})
+    with pytest.raises(EngineError) as geen_nzb:
+        usenet.resolve_download(ctx, nzb)
+    assert geen_nzb.value.status == "parse_error"                                 # magnet in plaats van een NZB
+    antwoorden["get"] = antwoord(b"geen nzb")
+    with pytest.raises(EngineError):
+        usenet.resolve_download(ctx, nzb)
 
 
 def test_adapter_stuurt_het_geheim_alleen_naar_de_eigen_host() -> None:

@@ -73,6 +73,7 @@ class UnsafeTarget(ValueError):
 _ALWAYS_BLOCKED = [ipaddress.ip_network(n) for n in (
     "169.254.0.0/16", "fe80::/10", "0.0.0.0/8", "224.0.0.0/4", "ff00::/8", "255.255.255.255/32",
     "100.100.100.200/32", "fd00:ec2::254/128",
+    "::/128",  # onbepaald IPv6-adres: komt net als 0.0.0.0 uit op de eigen machine (audit N5, N1)
 )]
 _LOOPBACK = [ipaddress.ip_network("127.0.0.0/8"), ipaddress.ip_network("::1/128")]
 

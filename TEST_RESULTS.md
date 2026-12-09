@@ -18,6 +18,39 @@ Zie [docs/HARDWARE_ACCEPTANCE.md](docs/HARDWARE_ACCEPTANCE.md).
 | Containerstack (gebouwde images + 7 mocks) smoke/e2e | **19 / 19 geslaagd** | `docs/test-evidence/stack-smoke-report.md` |
 | Playwright (15 schermen × donker/licht × 1440/390 + toetsenbord, alleen-lezen, login) | **68 / 68 geslaagd** | `docs/test-evidence/playwright.log`, `docs/screenshots/` (60 png) |
 
+## 0h. Prowlarr-vervanging — golf 3B ronde 2: herstel van de audit N5 (9 dec 2026)
+
+**Status: Bezig.** Branch `feat/prowlarr-vervanging`, nog niet uitgebracht. De volledige set draait op de externe
+Forgejo-CI; nummer en uitkomst van de run op de eindcommit staan in het herstelrapport van ronde 2 (dit bestand kan
+zijn eigen run niet noemen). Lokaal is in deze ronde **geen** database gebruikt en niets gebouwd.
+
+| Punt | Proef | Soort |
+|---|---|---|
+| B1 | `test_indexer_definitions_parser.py`: beide aanvalspatronen uit de audit geweigerd; goedgekeurde patronen op de grens van de keuring blijven onder de tijdgrens van de test | geen netwerk, geen database |
+| B2, N1, N2 | `test_indexer_access_class.py`: `registry.save` → rij → `health.bind` → `ctx.fetch`; interne adressen en interne downloadlinks geweigerd zonder verzoek; K7 alleen uitdrukkelijk; `::` ook in K7 geweigerd; acht adapters te koppelen | PostgreSQL van de CI; transport is een **mock** |
+| N3 | `test_indexer_definitions_updater.py` | geheugenopslag |
+| N4 | `test_search_orchestrator_profiles.py`: de volgorde van het plan verandert met de hints van de echte Autopilot-klasse | geheugenopslag |
+| N5 | `test_indexer_definitions_interpreter.py` | **mock**-transport |
+| N6 | `test_indexer_security_sqli.py` | PostgreSQL van de CI |
+| N10, N11 | `test_indexer_discovery_workflow.py` | PostgreSQL van de CI |
+
+### Lokaal (licht, geen database, geen build)
+
+| Commando | Slotregel | Exit |
+|---|---|---|
+| `ruff check apps/core apps/mocks tests/stack scripts` | `All checks passed!` | 0 |
+| `python scripts/bronkopie.py controleer` | kopieën in orde | 0 |
+| `pytest -q -p no:warnings` op de unit-bestanden zonder databasefixture | alle uitgevoerde tests groen, 1 xfailed | 0 |
+
+### NIET GEVALIDEERD
+
+- Echte TrueNAS, echte indexers, trackers, providers, Prowlarr, MediaGuard, Sonarr, Radarr, Emby: niets.
+- De tests met een database (B2, N2, N6, N10, N11) zijn lokaal niet gedraaid; alleen de CI bewijst ze.
+- Geen browsertest en geen scherm voor adapterkeuze, toegangsklasse of het aantal voorbeelden.
+- Een adapter buiten de Newznab-familie met een inloggeheim is via het productpad niet in te richten.
+- N7, N8, N9 en de vergrendeling van `StateStore` uit de audit zijn niet aangepakt.
+- De tijdgrens in de regex-snelheidstest is op een ontwikkelmachine afgesteld; op een trage runner is de marge kleiner.
+
 ## 0g. Prowlarr-vervanging — golf 3A-plus: open gaten gedicht (9 dec 2026)
 
 **Status: Bezig.** Branch `feat/prowlarr-vervanging`, nog niet uitgebracht. De volledige set draait op de externe
@@ -114,7 +147,7 @@ Prowlarr, MediaGuard-installatie, Sonarr/Radarr, Emby of NAS.
 |---|---|
 | `apps/core/tests/unit/test_indexer_adapters_*.py`, `test_indexer_engine_*.py` | indexers (Newznab, Torznab, Spotweb, RSS, JSON, XML): nagebootste antwoorden en een nep-ophaallaag |
 | `test_indexer_definitions_*.py` | definities en hun bron: zelfgeschreven voorbeelden, geen definitie van derden |
-| `test_indexer_discovery_*.py` | catalogus en bronnen: testcatalogus; de meegeleverde catalogus is leeg |
+| `test_indexer_discovery_*.py` | catalogus en bronnen: testcatalogus; de meegeleverde catalogus was in deze golf leeg en bevat sinds golf 3A-plus (§0g) alleen voorbeeldregels |
 | `test_indexer_autopilot_*.py`, `test_indexer_scoring_*.py`, `test_indexer_costs_*.py` | metingen, prijzen en abonnementen: testgegevens in de proefdatabase |
 | `test_search_orchestrator_*.py`, `test_native_wiring.py` | bronnen achter de zoekdienst en de feeds |
 | `test_prowlarr_migration_*.py` | Prowlarr (inventaris, registratie) |
@@ -143,7 +176,8 @@ Prowlarr, MediaGuard-installatie, Sonarr/Radarr, Emby of NAS.
 - De bestaande schermproef (Playwright) opent de indexerschermen en het overzicht met het nieuwe beheer erop
   (opmaak, toegankelijkheid, geen foutstaat), maar geen browsertest doorloopt de nieuwe handelingen.
 - De prestatiemeting meet niet de engine, de worker of de database.
-- Gegevensherstel met gevulde nieuwe tabellen is niet apart beproefd.
+- Gegevensherstel met gevulde nieuwe tabellen was in deze golf niet apart beproefd; sinds golf 3A-plus wel (§0g:
+  `test_backup_indexer_tables.py`, PostgreSQL van de testomgeving).
 - Geen beveiligingsaudit van het geheel; die volgt in golf 3B.
 - Geen review door een reviewer in deze golf.
 

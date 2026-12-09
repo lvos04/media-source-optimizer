@@ -20,6 +20,7 @@ from mso.features.indexer_engine.errors import STATUSES, EngineError, classify
 from mso.features.indexer_engine.ratelimit import RateSpec
 
 KEY_OPTIONAL = ("newznab", "torznab", "spotweb")  # soorten die ook zonder sleutel bestaan
+MISSING_CLASS = "K1"  # ontbrekende toegangsklasse = strengste publieke klasse (public_only), nooit K7
 
 
 def check(adapter: Adapter, ctx: AdapterContext, clock: Callable[[], float] = time.monotonic) -> HealthResult:
@@ -54,8 +55,9 @@ def probe(ctx: AdapterContext, clock: Callable[[], float] = time.monotonic) -> H
 
 
 def context_for(row: dict[str, Any]) -> AdapterContext:
-    """Context voor een rij uit ``direct_indexers``. Een rij zonder toegangsklasse is door een beheerder ingevoerd
-    en valt onder het bestaande adresbeleid (LAN toegestaan), gelijk aan klasse K7."""
+    """Context voor een rij uit ``direct_indexers``. Een rij zonder toegangsklasse krijgt de strengste publieke
+    klasse (K1: alleen publieke adressen), nooit stilzwijgend K7 (audit N5, B2). LAN-toegang vraagt een rij die
+    uitdrukkelijk K7 draagt."""
     source = f"{'spotweb' if row['kind'] == 'spotweb' else 'direct'}:{row['slug']}"
     options = {k: row[k] for k in ("api_path", "definition_id") if row.get(k)}
     # een Newznab-achtige bron zonder opgeslagen sleutel wordt zonder sleutel bevraagd (open indexer), net als de
@@ -65,7 +67,7 @@ def context_for(row: dict[str, Any]) -> AdapterContext:
             kind == "api_key" and not _vault_secret(f"indexer.{row['slug']}.api_key"))):
         options["auth"] = "none"
     return AdapterContext(source, IndexerConfig(row["slug"], row["url"].rstrip("/"), options),
-                          access_class=row.get("access_class") or "K7",
+                          access_class=row.get("access_class") or MISSING_CLASS,
                           limits=RateSpec(per_minute=row["rate_per_min"], daily_quota=row["daily_quota"]))
 
 
@@ -76,9 +78,11 @@ def bind(row: dict[str, Any]) -> tuple[Adapter | None, AdapterContext]:
     cls = ADAPTERS.get(row.get("adapter") or row["kind"])
     if cls is None:
         return None, ctx
+    mapping = (row.get("caps") or {}).get("mapping")  # veldtoewijzing van http_json, http_xml en html
+    extra = {"mapping": mapping} if mapping else {}
     try:
         try:
-            return cls(access_class=ctx.access_class, private=row.get("private")), ctx  # type: ignore[call-arg]
+            return cls(access_class=ctx.access_class, private=row.get("private"), **extra), ctx  # type: ignore[call-arg]
         except TypeError:  # adapter zonder die inrichting (bijv. ``definition``)
             return cls(), ctx
     except ValueError:

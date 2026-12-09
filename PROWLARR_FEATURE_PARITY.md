@@ -114,6 +114,20 @@ dagelijkse bruikbaarheid; **P2** = later of alleen bij aangetoonde behoefte. "Te
 | **Kringbewaking** | `search/origin.py` | uitgebreid naar de keten Sonarr/Radarr → MSO → bron |
 | **Herstel** | `features/recovery` | orchestrator levert kandidaten; MediaGuard houdt de eindbeslissing |
 
+### 3.0 Stand van de adapters (golf 3B ronde 2, 9 dec 2026 — Bezig)
+
+De tabellen hierboven zijn het ontwerp uit fase 0. Werkelijke stand, alleen tegen simulators beproefd:
+
+| Adapter | Gebouwd | Te koppelen via `registry.save` en de indexer-API | Beperking |
+|---|---|---|---|
+| `newznab`, `torznab`, `spotweb` | ja | ja (via `kind`) | — |
+| `rss` | ja | ja (`adapter: rss`) | geen scherm in de web-UI |
+| `http_json`, `http_xml`, `html` | ja | ja, met veldtoewijzing (`mapping`) | geen scherm; een inloggeheim is via dit pad niet in te stellen |
+| `definition` | ja | ja, met een `definition_id` dat een actieve definitie heeft | geen scherm; inloggeheim alleen als het veld `apikey` volstaat |
+
+De ontdekking maakt zelf alleen Newznab-achtige bronnen aan; andere adapters uit de catalogus vragen een handmatige
+koppeling. Testbewijs: `apps/core/tests/unit/test_indexer_access_class.py`.
+
 ## 4. Samenvatting van het gat
 
 - **P0 (zonder dit kan Prowlarr niet uit):** F-04 (subset), F-09, F-12, F-16, F-20, F-21, F-23/F-24 voor nieuwe

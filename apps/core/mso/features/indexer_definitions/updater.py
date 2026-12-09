@@ -460,8 +460,10 @@ class UpdateManager:
             why = worse(canary["stats"], active["stats"] if active else None)
             if why:
                 self._move(record, canary, "quarantaine", f"kanarie: {why}", actor, releasable=True)
-            else:
+            elif _total(canary["stats"]) >= MIN_SAMPLES:
                 self._activate(record, canary, actor)
+            # anders: te weinig metingen voor een oordeel. De kanarie blijft kanarie tot er genoeg metingen zijn of
+            # een beheerder haar zelf promoveert (``promote``); nooit vanzelf actief op tijd alleen (audit N5, N3).
         staged = self._in(record, "staged")
         if staged is not None and self._in(record, "canary") is None:
             self._move(record, staged, "canary", "kanariefase gestart", actor)

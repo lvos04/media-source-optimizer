@@ -93,7 +93,7 @@ def _learn_caps(row: dict[str, Any], adapter: Any, ctx: Any) -> tuple[tuple[str,
     return _LEARNED.get(key, (tuple(_MODES.values()), ()))
 
 
-def indexer(row: dict[str, Any], *, learn: bool = False) -> Indexer:
+def indexer(row: dict[str, Any], *, learn: bool = False, hint: dict[str, Any] | None = None) -> Indexer:
     """Eén rij als bevraagbare bron voor de orchestrator, met de adapter uit ``health.bind``."""
     adapter, ctx, timeout = _bound(row)
     searching = (row.get("caps") or {}).get("searching") or {}
@@ -109,7 +109,7 @@ def indexer(row: dict[str, Any], *, learn: bool = False) -> Indexer:
         upstream=sources.upstream(row["url"], row.get("api_path") or ""), id_params=ids, search_modes=modes,
         scopes=tuple(row["scopes"] or ()), limits=ctx.limits, timeout_s=timeout, enabled=bool(row["enabled"]),
         free=is_free_source("torrent_indexer" if protocol == "torrent" else "nzb_indexer", row["private"]),
-        via_engine=True)
+        via_engine=True, **sources.hint_fields(hint))
 
 
 def request(query: SearchQuery, trace: origin.Trace, *, feed: bool, media_ref: str | None, limit: int) -> SearchRequest:
@@ -142,7 +142,8 @@ def search(query: SearchQuery, trace: origin.Trace, rows: list[dict[str, Any]], 
         req = request(query, trace, feed=feed, media_ref=media_ref, limit=limit)
         # alleen bij een id of een eigen zoekvorm moet de planner weten wat de bron kent
         needs_caps = bool(req.imdb_id or req.tmdb_id or req.tvdb_id) or req.kind != "search"
-        indexers = [indexer(row, learn=needs_caps) for row in rows]
+        hints = sources.autopilot_hints()  # ontzien en zoekvolgorde van de Indexer Autopilot (audit N5, N4)
+        indexers = [indexer(row, learn=needs_caps, hint=hints.get(row["slug"])) for row in rows]
         scores, weights, cfg = sources.load_scores(req.media_category)
         ORCHESTRATOR.max_sources = int(sr.get("orchestrator.max_sources"))
         kw: dict[str, Any] = {"target_check": check, "trial_cfg": cfg, "me": origin.self_node(),

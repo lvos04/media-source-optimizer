@@ -35,7 +35,9 @@ class Plan:
 
     def as_dict(self) -> dict[str, Any]:
         return {"rounds": [{"round": name, "sources": [{"source_id": p.indexer.source_id, "label": p.indexer.label,
-                                                        "priority": p.priority, "match_basis": p.basis}
+                                                        "priority": p.priority, "match_basis": p.basis,
+                                                        "spared": p.indexer.spared,
+                                                        "autopilot_priority": p.indexer.autopilot_priority}
                                                        for p in items]} for name, items in self.rounds],
                 "skipped": [s.as_dict() for s in self.skipped], "not_selected": self.not_selected}
 
@@ -86,7 +88,9 @@ def plan(profile: Profile, req: SearchRequest, indexers: list[Indexer], scores: 
     for ix in indexers:
         sc = scores.get(ix.source_id)
         prio = priority(profile, sc, weights)
-        ranked.append(((not (sc and sc.pinned), prio is None, -(prio or 0.0), ix.source_id), ix, prio))
+        # Autopilot (``search_hints``): een ontziene bron achteraan, daarna de vastgelegde zoekvolgorde, dan de score
+        ranked.append(((ix.spared, not (sc and sc.pinned), ix.autopilot_priority is None, ix.autopilot_priority or 0,
+                        prio is None, -(prio or 0.0), ix.source_id), ix, prio))
     ranked.sort(key=lambda t: t[0])
 
     own: list[Planned] = []

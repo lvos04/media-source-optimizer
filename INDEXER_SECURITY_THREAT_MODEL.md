@@ -86,13 +86,22 @@ door een beheerder. Elke link uit een antwoord (download, paginering, spiegel) g
 Een definitie mag alleen naar haar eigen gedeclareerde hosts. Poorten beperkt tot een vaste lijst voor
 catalogusbronnen.
 
+**Stand in de code (golf 3B, ronde 2).** Tot en met golf 3A-plus klopte de zin "alleen publieke adressen" niet: de
+klasse werd niet op de rij opgeslagen en een rij zonder klasse viel terug op K7 (audit N5, B2). Sinds ronde 2 schrijft
+`registry.save` de klasse altijd weg (ontdekking: uit de catalogusregel; overstap: uit de inventaris; handmatig: de
+keuze van de beheerder, nooit K8) en geeft `health.context_for` een rij zonder klasse K1 (alleen publiek). Het
+onbepaalde IPv6-adres `::` staat in de lijst die in elke klasse geweigerd wordt (N1). Bewijs: §5a.
+
 **Verplichte tests.** `test_ie_sec_ssrf.py`: catalogusbron naar privé-, loopback-, link-local- en
 metagegevensadres (IPv4, IPv6, IPv4-in-IPv6, decimale en octale schrijfwijze) → `blocked_by_policy`, geen
 verbinding; downloadlink naar intern adres → geweigerd; K7 naar LAN → toegestaan, alleen door beheerder. Bestaand:
 `test_ssrf_guard`, `test_ssrf_on_connector_save`, `test_loopback_blocked_unless_allowed`.
 
 **Restrisico.** K7 staat LAN bewust toe; een beheerder kan MSO dus naar een interne dienst laten vragen. Beperkt
-doordat het een beheerdershandeling met auditregel is en het antwoord als indexerantwoord wordt ontleed.
+doordat het een beheerdershandeling met auditregel is en het antwoord als indexerantwoord wordt ontleed. In K7 worden
+6to4- en NAT64-schrijfwijzen van een intern adres niet apart geweigerd (in de publieke klassen wel). Een via de
+overstap overgenomen LAN-indexer op hostnaam krijgt een publieke klasse en werkt pas na een uitdrukkelijke keuze
+voor K7; dat is de veilige kant.
 
 ### 4.2 DNS-rebinding
 
@@ -166,10 +175,17 @@ vangen.
 **Maatregelen.** Nieuw (architectuur §4.3 en §9): definities zijn **alleen data**; YAML uitsluitend met de veilige
 lader (geen objecttags, grens op ankers/aliassen); validatie tegen een eigen schema waarin een onbekend veld een
 weigering is; plaatshouders worden ingevuld door vervanging uit een vaste lijst, **geen sjabloonmotor**; filters
-alleen uit een vaste lijst van zuivere functies; reguliere uitdrukkingen begrensd in lengte en vorm en uitgevoerd
-met een tijdgrens; interpretatie met een budget (stappen, tijd, invoer, uitvoer); uitgaande verzoeken alleen naar de
+alleen uit een vaste lijst van zuivere functies; reguliere uitdrukkingen begrensd in lengte en vorm door een
+keuring vóór het opslaan (zie hieronder); interpretatie met een budget (stappen, tijd, invoer, uitvoer); uitgaande verzoeken alleen naar de
 gedeclareerde hosts; geheimen alleen naar de host waarvoor ze zijn ingevoerd; herkomst en SHA-256 verplicht;
 gefaseerde uitrol en quarantaine.
+
+**Stand in de code (golf 3B, ronde 2).** Er is **geen tijdgrens op het uitvoeren** van een reguliere uitdrukking
+(de standaardbibliotheek kan dat niet); de bescherming is de keuring in `parser.check_regex` plus de grens op de
+invoerlengte. Die keuring liet tot en met golf 3A-plus optionele herhalingen (`?`, `{0,1}`) binnen een lus door,
+waarmee een definitie de verwerking kon laten vastlopen (audit N5, B1). Sinds ronde 2 is elke herhaling binnen een
+lus een weigering, is elke eindige herhaling begrensd en geldt een keuzebudget (`MAX_REGEX_WAYS`) voor optionele
+delen en alternatieven buiten een lus. Bewijs: §5a.
 
 **Verplichte tests.** `test_ie_definitions_hostile.py` en `test_ie_sec_definitions.py`: YAML met objecttag, met
 aliasbom, sjabloon met onbekende functie, verzoek naar vreemde host, catastrofale reguliere uitdrukking, lus, te
@@ -294,6 +310,10 @@ toewijzing naar kolommen; JSON-velden via parameters.
 **Verplichte tests.** `test_ie_sec_sqli.py`: bekende aanvalsreeksen in titel, categorie, definitieveld, zoekterm,
 sorteerveld en slug → gewoon als tekst opgeslagen of geweigerd, tabellen ongemoeid; een statische controle op
 samengestelde SQL in de nieuwe mappen.
+
+**Stand in de code (golf 3B, ronde 2).** De gerichte test bestaat nu als
+`apps/core/tests/unit/test_indexer_security_sqli.py` (opslag via `registry.save`, de indexer-API, de discovery-API
+en de definitie-API). De statische controle op samengestelde SQL bestaat niet.
 
 **Restrisico.** Laag.
 
@@ -458,10 +478,44 @@ noodrem geen automatische handeling; verwijderen alleen door een beheerder; elke
 Een onderdeel uit de checklist kan niet worden afgevinkt zolang de bijbehorende test uit deze tabel ontbreekt of
 rood is.
 
+### 5a. Waar de verplichte tests werkelijk staan (golf 3B, ronde 2)
+
+De namen in de tabel hierboven zijn de voornemens uit fase 0; geen ervan bestaat onder die naam (audit N5, N6). Deze
+tabel wijst per punt de bestaande test aan. Paden zijn relatief aan `apps/core/tests/unit/`. Alle bronnen in deze
+tests zijn simulators of een nagebootst transport (mock); de tests met een database draaien alleen op de CI.
+
+| Punt | Beoogde naam | Werkelijk testbestand :: testnaam |
+|---|---|---|
+| 1 SSRF | `test_ie_sec_ssrf.py` | `test_indexer_access_class.py::test_publieke_klasse_uit_de_database_weigert_elk_intern_adres_en_interne_downloadlinks`, `::test_de_klasse_beslist_niet_de_standaard_en_k7_moet_uitdrukkelijk_zijn`; `test_indexer_adapters_security.py::test_interne_links_worden_nooit_opgehaald`; `test_indexer_discovery_classify.py::test_catalogusbron_mag_alleen_naar_een_publiek_adres` |
+| 1 SSRF — **B2** (klasse opgeslagen en toegepast) | — | `test_indexer_access_class.py::test_publieke_klasse_uit_de_database_weigert_elk_intern_adres_en_interne_downloadlinks`, `::test_k8_en_onbekende_klassen_worden_nooit_opgeslagen`, `::test_handmatig_via_de_api_is_de_klasse_een_keuze_en_k8_kan_niet`; `test_indexer_discovery_workflow.py::test_defecte_bron_gaat_tijdelijk_uit_en_komt_terug_na_herstel` (klasse van de catalogusregel op de rij); `test_prowlarr_migration_flow.py::test_volledige_overstap_in_dertien_stappen` (klasse uit de inventaris op de rij); `test_native_wiring.py` en `test_indexer_engine_contract.py` (rij zonder klasse = K1) |
+| 1 SSRF — **N1** (`::`) | — | `test_indexer_access_class.py::test_onbepaald_ipv6_adres_is_ook_in_k7_stand_geweigerd` |
+| 2 DNS-rebinding | `test_ie_sec_rebinding.py` | `test_indexer_engine_fetch.py::test_verbinding_gaat_naar_het_gecontroleerde_adres_met_de_naam_voor_tls_en_host`, `::test_naam_zonder_adres_is_onbereikbaar_en_ipv6_wordt_vastgepind`; `test_indexer_testlab_lab.py::test_rebinding_resolver`, `::test_rebinding_over_http` |
+| 3 Doorverwijzingen | `test_ie_sec_redirects.py` | `test_indexer_engine_fetch.py::test_doorverwijzing_wordt_standaard_niet_gevolgd`; `test_indexer_adapters_security.py::test_doorverwijzing_bij_downloadresolutie_naar_binnen_wordt_geweigerd`, `::test_doorverwijzing_naar_andere_host_magnet_keten_en_te_groot`; `test_indexer_testlab_lab.py::test_redirect_naar_link_local_en_metadata` |
+| 4 XXE | `test_ie_sec_xml.py` | `test_indexer_engine_fetch.py::test_xml_met_dtd_entiteit_of_fout_is_parse_error`; `test_indexer_adapters_security.py::test_xxe_dtd_en_xml_bommen_zijn_parse_error`, `::test_nzb_met_entiteit_wordt_geweigerd_ook_achter_de_gewone_nzb_kop`; `test_native_wiring.py::test_parse_xml_weigert_xinclude` |
+| 5 Bommen | `test_ie_sec_bombs.py` | `test_indexer_engine_fetch.py::test_gzip_bom_wordt_afgebroken_op_de_grens_na_decompressie`, `::test_oneindige_stroom_stopt_op_de_grootte_of_de_tijdgrens`; `test_indexer_definitions_parser.py::test_aliasbom_en_grenzen_op_grootte_diepte_en_knopen` |
+| 6 Definities | `test_ie_sec_definitions.py`, `test_ie_definitions_hostile.py` | `test_indexer_definitions_parser.py::test_yaml_vector`; `test_indexer_engine_fetch.py::test_definitie_alleen_naar_gedeclareerde_hosts`; `test_indexer_definitions_interpreter.py::test_budget_breekt_af_met_definition_limit`, `::test_eigenschap_nooit_een_verzoek_buiten_de_gedeclareerde_hosts`, `::test_eigenschap_willekeurige_paginas_eindigen_binnen_het_budget`; `test_indexer_engine_contract.py::test_challenge_stopt_en_wordt_gemeld` |
+| 6 Definities — **B1** (catastrofale uitdrukking) | — | `test_indexer_definitions_parser.py::test_catastrofale_regex_wordt_geweigerd_en_nooit_uitgevoerd` (beide aanvalspatronen uit de audit), `::test_goedgekeurde_regex_blijft_snel_op_vijandige_invoer`, `::test_regex_op_de_grens_van_de_keuring_blijft_snel` |
+| 7 Bestanden | `test_ie_sec_payloads.py` | `test_indexer_adapters_protocols.py::test_torrent_die_iets_anders_is_dan_aangekondigd_wordt_geweigerd`; `test_indexer_definitions_interpreter.py::test_adapter_keurt_het_downloadbestand_net_als_de_andere_adapters` (N5) |
+| 8 Geheimen | `test_ie_sec_secrets.py` | `test_indexer_engine_fetch.py::test_geheimen_gaan_niet_mee_naar_een_andere_host`; `test_indexer_adapters_security.py::test_sleutel_gaat_niet_mee_naar_een_downloadlink_op_een_andere_host`; `test_indexer_definitions_interpreter.py::test_adapter_stuurt_het_geheim_alleen_naar_de_eigen_host` |
+| 9 Redactie | `test_ie_redaction.py` | `test_indexer_engine_fetch.py::test_scrub_haalt_letterlijke_geheimen_weg_ook_zonder_patroon`, `::test_fouten_noemen_alleen_schema_en_host`; `test_indexer_adapters_protocols.py::test_geheim_staat_nooit_in_een_fout_of_weergave`; `test_prowlarr_migration_flow.py::test_geen_geheim_in_antwoorden_database_audit_of_logs` |
+| 10 Toeleveringsketen | `test_ie_updates_integrity.py`, `test_ie_definitions_provenance.py` | `test_indexer_definitions_updater.py::test_afwijkend_overzicht_bestand_of_versie_weigert_de_hele_ronde`, `::test_herkomst_en_licentie_zijn_verplicht_per_definitie`, `::test_kanarie_zonder_voldoende_metingen_wordt_nooit_vanzelf_actief` (N3), `::test_slechte_kanarie_gaat_in_quarantaine_en_de_actieve_versie_blijft`; `test_indexer_discovery_catalog.py::test_parse_controleert_sha256_en_schema` |
+| 11 Uitputting | `test_ie_sec_exhaustion.py` | `test_indexer_engine_ratelimit.py::test_gelijktijdigheid_per_host_en_globaal_geeft_backoff_zonder_wachtrij`; `test_search_orchestrator_resilience.py::test_volle_wachtrij_geeft_backoff_in_plaats_van_ophoping`; `test_indexer_adapters_protocols.py::test_html_tijdgrens_en_ongeldige_selectoren` |
+| 12 SQL-injectie | `test_ie_sec_sqli.py` | `test_indexer_security_sqli.py::test_registry_save_bindt_elke_waarde_als_parameter`, `::test_api_paden_bestand_tegen_sql_injectie` (N6); de statische controle bestaat niet |
+| 13 XSS | `test_ie_sec_xss` | `test_indexer_adapters_security.py::test_xss_in_titel_en_link_blijft_tekst`; `test_indexer_definitions_interpreter.py::test_html_vectoren_interne_link_xss_en_challenge`. Geen browsertest op de nieuwe schermen |
+| 14 CSRF | per routebestand | `test_indexer_engine_api.py::test_muterende_routes_eisen_het_csrf_token`; `test_search_orchestrator_api.py::test_muterende_routes_eisen_het_csrf_token`; `test_prowlarr_migration_flow.py::test_alleen_een_beheerder_en_nooit_zonder_csrf` |
+| 15 Autorisatie | `test_ie_sec_authz.py` | `test_indexer_engine_api.py::test_rollen_viewer_leest_operator_test_beheerder_wijzigt`; `test_indexer_discovery_workflow.py::test_routes_volgen_de_rollen`, `::test_uitzetten_en_terugzetten_vragen_beheermodus_en_geen_noodrem` (N10); `test_indexer_autopilot_inbox.py::test_rollen_per_route`; `test_indexer_access_class.py::test_adapters_koppelen_via_de_api` |
+| 16 Kringen | `test_ie_sec_cycles.py` | `test_indexer_engine_fetch.py::test_kring_wordt_afgebroken`, `::test_vaste_koppen_en_geen_kringkop`; `test_indexer_testlab_lab.py::test_kring_vraagt_begrensd_terug` |
+| 17 Herhalingen | `test_ie_sec_retries.py`, `test_ie_breaker.py` | `test_indexer_engine_contract.py::test_altijd_falende_bron_opent_de_onderbreker_en_adapters_herhalen_niet`; `test_indexer_engine_breaker.py::test_wacht_op_jou_wordt_nooit_herhaald_tot_de_eigenaar_iets_doet`, `::test_retry_after_van_de_bron_gaat_voor` |
+| 18 Misbruik | `test_ie_sec_policy.py`, `test_ie_ratelimit.py` | `test_indexer_engine_ratelimit.py::test_limiet_per_minuut_met_schuivend_venster`, `::test_dagquotum_met_hersteltijd_en_nieuwe_dag`, `::test_retry_after_van_de_bron_houdt_alles_tegen`; `test_indexer_engine_fetch.py::test_challenge_wordt_herkend_en_niet_opgelost` |
+| 19 Beleid | `test_ie_sec_policy.py` | `test_indexer_autopilot_engine.py::test_alleen_lezen_en_noodstop_blokkeren_elke_mutatie`; `test_indexer_autopilot_db.py::test_volledige_route_uitschakelen_terugdraaien_en_noodstop`; `test_indexer_discovery_workflow.py::test_bestaande_actieve_bron_wordt_bij_noodrem_niet_uitgezet`, `::test_herclassificatie_naar_k8_zet_een_actieve_bron_in_quarantaine` |
+
+De toewijzing is op testnaam en gelezen inhoud van de in ronde 2 geraakte tests gemaakt; de overige rijen zijn niet
+test voor test inhoudelijk herbeoordeeld.
+
 ## 6. NIET GEVALIDEERD
 
-- Dit is een ontwerp op papier. Geen enkele maatregel onder "nieuw" bestaat; geen enkele test onder "verplicht" is
-  geschreven of gedraaid.
+- De maatregelen onder "nieuw" zijn gebouwd in de golven 1 t/m 3 en alleen tegen simulators en een nagebootst
+  transport beproefd (§5a). De alinea's "Stand in de code" zeggen waar de bouw van dit ontwerp afwijkt.
 - De bestaande maatregelen zijn vastgesteld door de code en `SECURITY.md` te lezen, niet door de tests te draaien.
 - De twee vastgestelde gaten (adres niet vastgepind na controle; antwoord onbegrensd in het geheugen) zijn uit de
   code afgeleid en niet met een proef aangetoond.

@@ -126,6 +126,17 @@ def list_sources(
 
 
 # ------------------------------------------------------------------ direct indexers
+AdapterName = Literal["newznab", "torznab", "spotweb", "rss", "http_json", "http_xml", "html", "definition"]
+SaveClass = Literal["K1", "K2", "K3", "K4", "K5", "K6", "K7"]
+
+
+def _save(values: dict[str, Any], **kw: Any) -> dict[str, Any]:
+    try:
+        return registry.save(values, **kw)
+    except ValueError as exc:  # geweigerde klasse, adapter, definitie of veldtoewijzing
+        raise HTTPException(422, detail=str(exc)) from None
+
+
 class DirectBody(BaseModel):
     kind: Literal["newznab", "torznab", "spotweb"]
     label: str = Field(min_length=1, max_length=80)
@@ -141,6 +152,12 @@ class DirectBody(BaseModel):
     rate_per_min: int | None = Field(None, ge=1, le=600)
     daily_quota: int = Field(0, ge=0, le=1_000_000)
     timeout_s: float = Field(15, ge=2, le=120)
+    # ``kind`` is de protocolfamilie; ``adapter`` kiest een andere adapter van de engine (leeg = gelijk aan kind)
+    adapter: AdapterName | None = None
+    definition_id: str | None = Field(None, min_length=1, max_length=80)
+    mapping: dict[str, Any] | None = None  # veldtoewijzing voor http_json, http_xml en html
+    # Handmatig ingevoerd = keuze van de beheerder; zonder keuze een eigen dienst (K7, LAN toegestaan). K8 kan niet.
+    access_class: SaveClass = "K7"
 
     @field_validator("scopes")
     @classmethod
@@ -159,6 +176,10 @@ class DirectPatch(BaseModel):
     rate_per_min: int | None = Field(None, ge=1, le=600)
     daily_quota: int | None = Field(None, ge=0, le=1_000_000)
     timeout_s: float | None = Field(None, ge=2, le=120)
+    adapter: AdapterName | None = None
+    definition_id: str | None = Field(None, min_length=1, max_length=80)
+    mapping: dict[str, Any] | None = None
+    access_class: SaveClass | None = None
 
 
 def _check_url(url: str) -> str:
@@ -187,13 +208,14 @@ def direct_create(body: DirectBody, p: Principal = Depends(require("admin"))) ->
     values = body.model_dump(exclude={"api_key", "slug"})
     values["url"] = url
     values["rate_per_min"] = body.rate_per_min or int(S.get("indexers.default_rate_per_min", 30))
-    row = registry.save(values, slug=slug, api_key=body.api_key or None)
+    row = _save(values, slug=slug, api_key=body.api_key or None)
     audit(
         p.actor,
         "indexer.created",
         f"Indexer '{body.label}' toegevoegd ({body.kind})",
         target=registry.source_id(row),
-        detail={"url": url, "kind": body.kind, "scopes": body.scopes, "api_key_set": bool(body.api_key)},
+        detail={"url": url, "kind": body.kind, "scopes": body.scopes, "api_key_set": bool(body.api_key),
+                "adapter": body.adapter, "definition_id": body.definition_id, "access_class": body.access_class},
     )
     return registry.public_view(row)
 
@@ -208,7 +230,7 @@ def direct_patch(slug: str, body: DirectPatch, p: Principal = Depends(require("a
         data["url"] = _check_url(data["url"])
     if "scopes" in data and data["scopes"]:
         data["scopes"] = sorted(set(data["scopes"]), key=["normal", "anime"].index)
-    row = registry.save(data, slug=slug, api_key=key or None, clear_key=key == "")
+    row = _save(data, slug=slug, api_key=key or None, clear_key=key == "")
     audit(
         p.actor,
         "indexer.updated",
@@ -252,7 +274,8 @@ def direct_test(slug: str, p: Principal = Depends(require("operator"))) -> dict[
         from mso.db import jsonb
 
         db.execute(
-            "UPDATE direct_indexers SET caps=%s, caps_checked_at=now() WHERE slug=%s", (jsonb(caps), slug)
+            "UPDATE direct_indexers SET caps=%s, caps_checked_at=now() WHERE slug=%s",
+            (jsonb({**caps, "mapping": registry.mapping_of(row)} if registry.mapping_of(row) else caps), slug),
         )
     if res["ok"]:
         registry.record_success(row)

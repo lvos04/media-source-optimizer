@@ -161,6 +161,15 @@ def test_aliasbom_en_grenzen_op_grootte_diepte_en_knopen() -> None:
     ('{name: dateparse, args: "2006-01-02"}', "{name: regexp, args: 'a*b*c*d*'}", "regex"),
     ('{name: dateparse, args: "2006-01-02"}', "{name: regexp, args: 'a{1,5000}'}", "regex"),
     ('{name: dateparse, args: "2006-01-02"}', "{name: regexp, args: '(a'}", "regex"),
+    # audit N5, B1: optionele delen binnen een lus, en te veel keuzes achter elkaar (exponentieel terugzoeken)
+    ('{name: dateparse, args: "2006-01-02"}',
+     "{name: regexp, args: '(?:a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?)*b'}", "regex"),
+    ('{name: dateparse, args: "2006-01-02"}', "{name: regexp, args: '(?:.?.?.?.?.?.?.?.?.?.?){100}='}", "regex"),
+    ('{name: dateparse, args: "2006-01-02"}', "{name: regexp, args: '(?:a{0,1}){2}b'}", "regex"),
+    ('{name: dateparse, args: "2006-01-02"}', "{name: regexp, args: '(?:a{3})*b'}", "regex"),
+    ('{name: dateparse, args: "2006-01-02"}', "{name: regexp, args: '^a?a?a?b'}", "regex"),
+    ('{name: dateparse, args: "2006-01-02"}',
+     "{name: regexp, args: '^(?:a|a)(?:a|a)(?:a|a)b'}", "regex"),
     ("    title:\n", "    naam:\n", "onbekend_veld"),
     ("type: public", "type: public\nsettings:\n  - {name: apikey, type: text}", "type"),
     ("type: public", "type: public\nsettings:\n  - {name: wachtwoord, type: password}", "type"),
@@ -249,7 +258,7 @@ def test_goedgekeurde_regex_blijft_snel_op_vijandige_invoer() -> None:
 
     rng = random.Random(7)
     stukken = ["^", "a", "a*", "a+", "(a+)", "(a*)*", "(a|a)+", "a?", "[ab]+", ".*", "b", "$", "(?:a+)+", "a{1,50}",
-               "\\d+", "a*?", "(a+)?"]
+               "\\d+", "a*?", "(a+)?", "(?:a?a?)*", "(?:a?){9}", "a?a?a?", "(?:a|a)", "(a|aa)?"]
     gekeurd = 0
     for _ in range(1500):
         patroon = "".join(rng.choice(stukken) for _ in range(rng.randrange(1, 7)))
@@ -262,3 +271,27 @@ def test_goedgekeurde_regex_blijft_snel_op_vijandige_invoer() -> None:
         regex.search("a" * MAX_REGEX_INPUT + "!")
         assert time.perf_counter() - start < 0.5, patroon
     assert gekeurd > 20
+
+
+AANVALLEN = ("(?:a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?a?)*b", "(?:.?.?.?.?.?.?.?.?.?.?){100}=",
+             "(?:a?){40}b", "(?:a{0,1}a{0,1})+b", "(a?)*b", "(?:a??a??)*b", "a?" * 40 + "b", "(?:a|a)" * 25 + "b")
+
+
+@pytest.mark.parametrize("patroon", AANVALLEN)
+def test_catastrofale_regex_wordt_geweigerd_en_nooit_uitgevoerd(patroon: str) -> None:
+    """Audit N5, B1: deze uitdrukkingen bevriezen ``re`` op enkele tientallen tekens. De keuring weigert ze; ze
+    worden hier bewust niet uitgevoerd (dat zou de test laten hangen)."""
+    with pytest.raises(DefinitionRejected) as fout:
+        P.check_regex(patroon)
+    assert fout.value.reason == "regex"
+
+
+def test_regex_op_de_grens_van_de_keuring_blijft_snel() -> None:
+    """Het zwaarste wat de keuring nog toelaat (maximale keuzes en herhalingen) blijft begrensd in rekentijd."""
+    from mso.features.indexer_definitions.interpreter import MAX_REGEX_INPUT
+
+    for patroon in ("^a?a?b", "a?a?b", "^(?:a|a)(?:a|a)b", "^(?:a|a|a|a)b", "a?a?[ab]+[ab]+a*?$", "(?:a?b?)a+b"):
+        regex = P.check_regex(patroon)
+        start = time.perf_counter()
+        regex.search("a" * MAX_REGEX_INPUT + "!")
+        assert time.perf_counter() - start < 2.0, patroon

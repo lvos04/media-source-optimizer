@@ -20,7 +20,7 @@ export interface CatalogEntry {
 export interface CatalogList { items: CatalogEntry[]; count: number }
 export interface DiscoveryStatus {
   preference: string; enabled: boolean; interval_h: number; automation: boolean;
-  by_lifecycle: Partial<Record<Stand, number>>; by_class: Partial<Record<Klasse, number>>; waiting: number;
+  by_lifecycle: Partial<Record<Stand, number>>; by_class: Partial<Record<Klasse, number>>; examples?: number; waiting: number;
   last_run: { started_at?: string | null; finished_at?: string | null; status?: string | null; [k: string]: unknown } | null;
 }
 /** `GET /indexer-autopilot/inbox`: vragen van de ontdekking (`d-…`) en toestemmingen van het onderhoud (`a-…`). */

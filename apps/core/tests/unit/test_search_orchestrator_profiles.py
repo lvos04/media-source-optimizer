@@ -191,3 +191,79 @@ def test_herstelzoekopdracht_mag_het_andere_protocol_proberen(orch: Orchestrator
                           allow_cross_protocol=True)
     out = Orchestrator(limiter=IndexerLimiter()).search("maximale_dekking", other, [nzb.indexer, tor.indexer])
     assert by_id(out)["direct:tor"].status == "skipped_scope"
+
+
+# ---- audit N5, N4: de planner leest ``search_hints`` van de Indexer Autopilot echt -----------------------------------
+def _met_hints(monkeypatch: pytest.MonkeyPatch, states: dict[str, dict[str, object]]) -> list[object]:
+    """Vier bronnen zoals de zoekdienst ze bouwt: de hints komen uit een echte Autopilot (geheugenopslag) via
+    ``sources.autopilot_hints`` en ``sources.hint_fields``, niet uit een met de hand gezet veld."""
+    from dataclasses import replace
+    from datetime import UTC, datetime, timedelta
+
+    from mso.features.indexer_autopilot import api as autopilot_api
+    from mso.features.indexer_autopilot.engine import Autopilot
+    from mso.features.indexer_autopilot.store import MemoryStore, new_state
+    from mso.features.search_orchestrator import sources
+
+    nu = datetime(2026, 12, 9, 12, 0, tzinfo=UTC)
+    store = MemoryStore()
+    for slug, velden in states.items():
+        st = {**new_state(slug), **velden}
+        if st.get("spared_until") == "straks":
+            st["spared_until"] = nu + timedelta(hours=1)
+        elif st.get("spared_until") == "voorbij":
+            st["spared_until"] = nu - timedelta(hours=1)
+        store.save_state(st)
+    monkeypatch.setattr(autopilot_api, "AUTOPILOT", Autopilot(store, None, clock=lambda: nu))
+    hints = sources.autopilot_hints()
+    return [replace(Fake(f"direct:{slug}").indexer, **sources.hint_fields(hints.get(slug)))
+            for slug in ("a", "b", "c", "d")]
+
+
+def test_autopilot_ontzien_en_prioriteit_veranderen_de_zoekvolgorde_echt(monkeypatch: pytest.MonkeyPatch) -> None:
+    scores = {"direct:a": score(0.9), "direct:b": score(0.8), "direct:c": score(0.7), "direct:d": score(0.6)}
+    profiel = profiles.get("gebalanceerd")
+
+    def volgorde(states: dict[str, dict[str, object]]) -> list[str]:
+        plan = planner.plan(profiel, movie(), _met_hints(monkeypatch, states), scores, DEFAULT_WEIGHTS)
+        return [p.indexer.source_id for _, items in plan.rounds for p in items]
+
+    zonder = volgorde({})
+    assert zonder == ["direct:a", "direct:b", "direct:c", "direct:d"]                # alleen de score
+    # ontzien: de beste bron gaat achteraan en valt uit de eerste keus zodra er genoeg andere zijn
+    ontzien = volgorde({"a": {"spared_until": "straks"}})
+    assert ontzien == ["direct:b", "direct:c", "direct:d", "direct:a"] and ontzien != zonder
+    assert volgorde({"a": {"spared_until": "voorbij"}}) == zonder                    # verlopen: weer gewoon
+    # prioriteit: de vastgelegde zoekvolgorde gaat vóór de score
+    assert volgorde({"d": {"priority": 1}, "c": {"priority": 2}}) == ["direct:d", "direct:c", "direct:a", "direct:b"]
+    # samen: ontzien weegt zwaarder dan prioriteit
+    assert volgorde({"d": {"priority": 1, "spared_until": "straks"}, "c": {"priority": 2}}) == [
+        "direct:c", "direct:a", "direct:b", "direct:d"]
+
+
+def test_ontziene_bron_wordt_overgeslagen_als_er_genoeg_andere_zijn(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Met meer bronnen dan de eerste keus groot is, wordt een ontziene bron in de eerste ronde niet bevraagd."""
+    profiel = profiles.get("gebalanceerd")
+    fakes = {f"direct:n{i}": Fake(f"direct:n{i}") for i in range(profiel.top_k + 1)}
+    scores = {sid: score(0.9 - i / 100) for i, sid in enumerate(fakes)}
+    beste = next(iter(fakes))
+    from dataclasses import replace
+
+    def eerste(spared: bool) -> list[str]:
+        ixs = [replace(f.indexer, spared=spared and sid == beste) for sid, f in fakes.items()]
+        return ids(planner.plan(profiel, movie(), ixs, scores, DEFAULT_WEIGHTS), planner.FIRST)
+
+    assert beste in eerste(False) and beste not in eerste(True)
+
+
+def test_zonder_autopilot_toestand_of_bij_een_fout_zijn_er_geen_hints(monkeypatch: pytest.MonkeyPatch) -> None:
+    from mso.features.indexer_autopilot import api as autopilot_api
+    from mso.features.search_orchestrator import sources
+
+    class Stuk:
+        def search_hints(self) -> dict[str, object]:
+            raise RuntimeError("opslag onbereikbaar")
+
+    monkeypatch.setattr(autopilot_api, "AUTOPILOT", Stuk())
+    assert sources.autopilot_hints() == {}
+    assert sources.hint_fields(None) == {"spared": False, "autopilot_priority": None}

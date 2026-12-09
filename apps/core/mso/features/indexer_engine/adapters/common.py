@@ -415,10 +415,16 @@ class BaseAdapter(Adapter):
             raise EngineError("blocked_by_policy", "Dit resultaat heeft geen toegestaan downloadadres")
         kind = "nzb" if release.protocol == "usenet" else "torrent"
         result = self._get(ctx, url, kind=kind, max_redirects=fetchlayer.MAX_REDIRECTS)
+        return self.verified(result, kind, release)
+
+    @classmethod
+    def verified(cls, result: FetchResult, kind: str, release: NormalizedRelease) -> Fetched:
+        """De keuring van een opgehaald downloadbestand, voor elke adapter gelijk (ook ``definition``): magnet uit
+        een doorverwijzing gevalideerd, NZB/.torrent op soort en inhoud, en de releasepoort."""
         if result.magnet:
             if kind != "torrent":
                 raise EngineError("parse_error", "De bron gaf een magnet in plaats van een NZB")
-            return self._magnet(result.magnet, release)
+            return cls._magnet(result.magnet, release)
         try:
             if kind == "nzb":
                 check_nzb(result.body)

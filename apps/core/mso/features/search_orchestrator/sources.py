@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -13,7 +13,7 @@ from mso.db import get_db
 from mso.domain.release import NormalizedRelease
 from mso.features.costs.imports import is_free_source
 from mso.features.indexer_engine import health
-from mso.features.indexer_engine.contract import ADAPTERS, Adapter, AdapterContext
+from mso.features.indexer_engine.contract import Adapter, AdapterContext
 from mso.features.indexer_engine.contract import SearchQuery as EngineQuery
 from mso.features.indexer_engine.errors import EngineError
 from mso.features.indexer_engine.fetch import Timeouts
@@ -38,15 +38,36 @@ def upstream(url: str, api_path: str = "") -> str:
 
 def adapter_run(adapter: Adapter, ctx: AdapterContext) -> Callable[[EngineQuery], list[NormalizedRelease]]:
     """Eén zoekverzoek via het adaptercontract; elke fout wordt een ``EngineError`` in een vaste klasse."""
+    note = getattr(adapter, "observe", None) or (lambda *a: None)  # ``definition`` meldt zijn uitkomst (N3)
+
     def run(query: EngineQuery) -> list[NormalizedRelease]:
         try:
-            return adapter.parse(adapter.search(ctx, query))
-        except EngineError:
+            found = adapter.parse(adapter.search(ctx, query))
+        except EngineError as exc:
+            note(exc.status)
             raise
         except Exception as exc:
             err = adapter.classify(exc)
+            note(err.status)
             raise EngineError(err.status, err.message, err.retry_after_s) from None
+        note("ok", len(found))
+        return found
     return run
+
+
+def autopilot_hints() -> dict[str, dict[str, Any]]:
+    """``search_hints`` van de Indexer Autopilot per slug: ``spared`` (nu ontzien) en ``priority`` (zoekvolgorde).
+    Zonder Autopilot-toestand of bij een fout: geen hints; het zoeken mag er nooit op stuklopen."""
+    try:
+        from mso.features.indexer_autopilot.api import AUTOPILOT  # laat: de Autopilot leest zelf dit pakket niet
+
+        return AUTOPILOT.search_hints()
+    except Exception:
+        return {}
+
+
+def hint_fields(hint: Mapping[str, Any] | None) -> dict[str, Any]:
+    return {"spared": bool(hint and hint.get("spared")), "autopilot_priority": (hint or {}).get("priority")}
 
 
 def _unavailable(_: EngineQuery) -> list[NormalizedRelease]:
@@ -55,10 +76,11 @@ def _unavailable(_: EngineQuery) -> list[NormalizedRelease]:
 
 def load_indexers() -> list[Indexer]:
     out = []
+    hints = autopilot_hints()
     for row in get_db().fetchall(
             "SELECT slug, kind, label, url, api_path, enabled, scopes, private, rate_per_min, daily_quota, timeout_s, "
-            "caps FROM direct_indexers ORDER BY slug"):
-        ctx = health.context_for(row)
+            "caps, adapter, definition_id, access_class, auth_kind FROM direct_indexers ORDER BY slug"):
+        adapter, ctx = health.bind(row)  # dezelfde binding als de zoekdienst: klasse, adapter en veldtoewijzing
         timeout = float(row["timeout_s"])
         ctx.fetch_options.setdefault("timeouts", Timeouts(connect_s=min(5.0, timeout), first_byte_s=min(15.0, timeout),
                                                           total_s=timeout))
@@ -67,15 +89,14 @@ def load_indexers() -> list[Indexer]:
             _MODES.values())
         ids = tuple(sorted({p for v in searching.values() for p in v.get("params") or [] if p.endswith("id")}))
         protocol = "torrent" if row["kind"] == "torznab" else "usenet"
-        cls = ADAPTERS.get(row["kind"])
         out.append(Indexer(
             source_id=ctx.source_id, label=row["label"], protocol=protocol,
-            run=adapter_run(cls(), ctx) if cls else _unavailable,
-            unusable="" if cls else f"Geen adapter aangemeld voor de soort '{row['kind']}'",
+            run=adapter_run(adapter, ctx) if adapter else _unavailable,
+            unusable="" if adapter else f"Geen adapter aangemeld voor de soort '{row['adapter'] or row['kind']}'",
             upstream=upstream(row["url"], row["api_path"]), id_params=ids, search_modes=modes,
             scopes=tuple(row["scopes"] or ()), limits=ctx.limits, timeout_s=timeout, enabled=bool(row["enabled"]),
             free=is_free_source("torrent_indexer" if protocol == "torrent" else "nzb_indexer", row["private"]),
-            via_engine=True))
+            via_engine=True, **hint_fields(hints.get(row["slug"]))))
     return out
 
 

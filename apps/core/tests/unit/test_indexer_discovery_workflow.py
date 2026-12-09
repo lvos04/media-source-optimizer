@@ -86,6 +86,24 @@ def test_meegeleverde_voorbeelden_worden_getoond_maar_nooit_beproefd(db: Any, sa
     assert not registry.list_rows() and inbox.waiting()["count"] == 0
 
 
+def test_voorbeeldregels_tellen_niet_mee_in_de_live_tellingen(viewer: Any, db: Any, sab: None,
+                                                              manage_mode: None) -> None:
+    """Audit N5, N11: de meegeleverde voorbeelden (``access.example``) staan apart; de totalen tellen alleen
+    echte catalogusregels."""
+    ronde()                                                    # laadt de meegeleverde voorbeelden
+    voorbeelden = len(catalog.BUNDLED["entries"])
+    status = viewer.get(BASE + "/status").json()
+    assert status["by_class"] == {} and status["by_lifecycle"] == {} and status["examples"] == voorbeelden > 0
+    assert viewer.get(BASE + "/costs").json()["indexers"]["catalog_by_cost"] == {}
+    laad(regel(), regel("betaald", access={"kind": "paid"}))  # twee echte regels erbij
+    ronde()
+    status = viewer.get(BASE + "/status").json()
+    assert status["by_class"] == {"K1": 1, "K4": 1} and status["examples"] == voorbeelden
+    assert status["by_lifecycle"].get("proef") == 1 and sum(status["by_lifecycle"].values()) <= 2
+    assert viewer.get(BASE + "/costs").json()["indexers"]["catalog_by_cost"] == {"gratis": 1, "betaald": 1}
+    assert viewer.get(BASE + "/catalog").json()["count"] == voorbeelden + 2  # de lijst toont ze wel, als voorbeeld
+
+
 def test_open_bron_wordt_zelf_beproefd_en_geactiveerd(db: Any, sab: None, manage_mode: None) -> None:
     laad(regel())
     uit = ronde()
@@ -238,7 +256,10 @@ def test_defecte_bron_gaat_tijdelijk_uit_en_komt_terug_na_herstel(db: Any, sab: 
     e = stand()
     assert e["lifecycle"] == "actief" and e["reason"] == "hersteld" and aan() is True
     assert overgangen(db)[-2:] == [("actief", "proef"), ("proef", "actief")]
-    assert registry.get_row("open-nzb") is not None
+    rij = registry.get_row("open-nzb")
+    assert rij is not None
+    # de klasse van de catalogusregel staat op de rij (audit N5, B2): een open bron wordt nooit stilzwijgend K7
+    assert rij["access_class"] == e["access_class"] and e["access_class"] in ("K1", "K2")
 
 
 def test_proef_afgewezen_wordt_uitgezet_maar_nooit_verwijderd(db: Any, sab: None, manage_mode: None) -> None:
@@ -304,6 +325,37 @@ def test_door_de_eigenaar_uitgezet_blijft_uit(db: Any, sab: None, manage_mode: N
 
 
 # ------------------------------------------------------------------ K8: nooit te activeren
+def test_uitzetten_en_terugzetten_vragen_beheermodus_en_geen_noodrem(admin: Any, db: Any, sab: None,
+                                                                   manage_mode: None) -> None:
+    """Audit N5, N10: ``disable`` en ``reactivate`` wijzigen een indexer en volgen dus dezelfde grenzen als
+    ``activate``: alleen in beheermodus en niet tijdens de noodrem. Een geweigerde handeling wijzigt niets."""
+    naar_actief(db)
+    voor = (stand()["lifecycle"], aan())
+    for zet, herstel in ((lambda: state.set_state("mode", "read_only"), lambda: state.set_state("mode", "manage")),
+                         (lambda: state.set_state(state.HOLD_KEY, {"active": True}),
+                          lambda: state.set_state(state.HOLD_KEY, {"active": False}))):
+        zet()
+        with pytest.raises(HTTPException) as fout:
+            workflow.disable("open-nzb", "admin", "proef")
+        assert fout.value.status_code == 409
+        antwoord = admin.post(BASE + "/entries/open-nzb/disable", json={"reason": "proef"})
+        assert antwoord.status_code == 409 and (stand()["lifecycle"], aan()) == voor
+        herstel()
+    workflow.disable("open-nzb", "admin", "proef")            # in beheermodus zonder noodrem lukt het
+    assert stand()["lifecycle"] == "uit" and aan() is False
+    for zet, herstel in ((lambda: state.set_state("mode", "read_only"), lambda: state.set_state("mode", "manage")),
+                         (lambda: state.set_state(state.HOLD_KEY, {"active": True}),
+                          lambda: state.set_state(state.HOLD_KEY, {"active": False}))):
+        zet()
+        with pytest.raises(HTTPException) as fout:
+            workflow.reactivate("open-nzb", "admin")
+        assert fout.value.status_code == 409 and stand()["lifecycle"] == "uit"
+        assert admin.post(BASE + "/entries/open-nzb/reactivate").status_code == 409
+        herstel()
+    workflow.reactivate("open-nzb", "admin")
+    assert stand()["lifecycle"] == "proef"
+
+
 def test_geblokkeerde_bron_is_nooit_te_activeren(db: Any, sab: None, manage_mode: None) -> None:
     laad(regel("captcha", access={"kind": "open", "challenge": True}))
     assert ronde()["steps"]["4_geblokkeerd"] == 1

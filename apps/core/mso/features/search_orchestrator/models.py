@@ -73,6 +73,8 @@ class Indexer:
     unusable: str = ""                         # reden waarom de bron nu niet te bevragen is (bijv. geen adapter)
     owner_excluded: bool = False               # "eigen keuze" van de eigenaar
     via_engine: bool = False                   # loopt via ctx.fetch van S1: die telt zelf bij de stroomonderbreker
+    spared: bool = False                       # Indexer Autopilot ontziet deze bron nu: achteraan in de rangorde
+    autopilot_priority: int | None = None      # zoekvolgorde van de Autopilot (1 = eerst); None = geen
 
 
 @dataclass(frozen=True)

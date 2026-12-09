@@ -25,6 +25,12 @@ LOGGER = logging.getLogger(__name__)
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 KIND_PROTOCOL = {"newznab": "usenet", "spotweb": "usenet", "torznab": "torrent"}
 KIND_SOURCE = {"newznab": "nzb_indexer", "spotweb": "spotweb", "torznab": "torrent_indexer"}
+# ``kind`` blijft de protocolfamilie (newznab = usenet, torznab = torrent); ``adapter`` kiest de adapter van de engine.
+ADAPTER_NAMES = ("newznab", "torznab", "spotweb", "rss", "http_json", "http_xml", "html", "definition")
+MAPPED_ADAPTERS = ("http_json", "http_xml", "html")  # declaratief: vereisen een veldtoewijzing
+# K8 (challenge/geblokkeerd) is nooit op te slaan; een nieuwe rij zonder klasse krijgt de strengste publieke klasse.
+SAVE_CLASSES = ("K1", "K2", "K3", "K4", "K5", "K6", "K7")
+DEFAULT_CLASS = "K1"
 
 
 def slugify(text: str) -> str:
@@ -69,6 +75,9 @@ def public_view(row: dict[str, Any]) -> dict[str, Any]:
         "rate_per_min": row["rate_per_min"],
         "daily_quota": row["daily_quota"],
         "timeout_s": row["timeout_s"],
+        "adapter": adapter_of(row),
+        "definition_id": row.get("definition_id"),
+        "access_class": row.get("access_class") or DEFAULT_CLASS,
         "status": row["status"],
         "last_error": row["last_error"],
         "consecutive_failures": row["consecutive_failures"],
@@ -105,6 +114,61 @@ def sync_source(row: dict[str, Any]) -> None:
     )
 
 
+def adapter_of(row: dict[str, Any]) -> str:
+    return row.get("adapter") or row["kind"]
+
+
+def engine_only(row: dict[str, Any]) -> bool:
+    """Een adapter zonder Newznab-vorm: de directe client (caps, t=search) kan zo'n bron niet bevragen."""
+    return adapter_of(row) not in KIND_PROTOCOL
+
+
+def mapping_of(row: dict[str, Any]) -> dict[str, Any] | None:
+    # shortcut: de veldtoewijzing staat in ``caps.mapping`` (geen eigen kolom, dus geen migratie); geef haar een
+    # eigen kolom bij de eerstvolgende schemawijziging van direct_indexers.
+    return (row.get("caps") or {}).get("mapping")
+
+
+def _check_engine_fields(values: dict[str, Any], existing: dict[str, Any] | None) -> dict[str, Any]:
+    """Keurt ``access_class``, ``adapter``, ``definition_id`` en ``mapping`` tegen de rij zoals zij wordt. Geeft de
+    (genormaliseerde) veldtoewijzing terug onder ``mapping`` als die is meegegeven. ``ValueError`` bij een weigering."""
+    if existing is not None and all(values.get(k) is None for k in
+                                    ("kind", "access_class", "adapter", "definition_id", "mapping")):
+        return {}  # een gewone wijziging (aan/uit, label, quotum) keurt de inrichting niet opnieuw
+    merged = {**(existing or {}), **{k: v for k, v in values.items() if v is not None}}
+    cls = values.get("access_class")
+    if cls is not None and cls not in SAVE_CLASSES:
+        raise ValueError("Toegangsklasse moet K1 t/m K7 zijn; K8 (geblokkeerd) wordt nooit opgeslagen")
+    adapter = merged.get("adapter") or merged.get("kind")
+    if adapter not in ADAPTER_NAMES:
+        raise ValueError(f"Onbekende adapter: {adapter}")
+    if adapter in KIND_PROTOCOL and adapter != merged.get("kind") and merged.get("adapter"):
+        raise ValueError("Adapter en soort spreken elkaar tegen; laat de adapter leeg voor een Newznab-achtige bron")
+    definition_id = merged.get("definition_id")
+    if adapter == "definition":
+        from mso.features.indexer_definitions import updater  # laat: het register kent de Update Manager niet
+
+        if not definition_id or updater.MANAGER.definition_for(str(definition_id)) is None:
+            raise ValueError("De adapter 'definition' vereist een definition_id met een actieve definitie")
+    elif values.get("definition_id"):
+        raise ValueError("definition_id hoort alleen bij de adapter 'definition'")
+    out: dict[str, Any] = {}
+    mapping = values.get("mapping") if values.get("mapping") is not None else mapping_of(existing or {})
+    if adapter in MAPPED_ADAPTERS:
+        from mso.features.indexer_engine.adapters import get_adapter  # laat: zie hierboven
+
+        if not isinstance(mapping, dict):
+            raise ValueError(f"De adapter '{adapter}' vereist een veldtoewijzing (mapping)")
+        built = get_adapter(adapter, mapping=mapping, access_class=DEFAULT_CLASS)  # keurt paden en selectors
+        if built.protocol != KIND_PROTOCOL[merged["kind"]]:
+            raise ValueError("Het protocol van de veldtoewijzing past niet bij de soort (newznab = usenet, "
+                             "torznab = torrent)")
+        out["mapping"] = mapping
+    elif values.get("mapping") is not None:
+        raise ValueError("Een veldtoewijzing hoort alleen bij http_json, http_xml of html")
+    return out
+
+
 def validate_url(url: str) -> str:
     return check_url(url, purpose="indexer")
 
@@ -126,10 +190,17 @@ def save(
         "rate_per_min",
         "daily_quota",
         "timeout_s",
+        "access_class",
+        "adapter",
+        "definition_id",
     ]
     existing = get_row(slug)
+    engine = _check_engine_fields(values, existing)
     if existing is None:
         data = {c: values[c] for c in cols if c in values and values[c] is not None}
+        data.setdefault("access_class", DEFAULT_CLASS)  # nooit de kolomstandaard K7 (audit N5, B2)
+        if engine:
+            data["caps"] = jsonb(engine)
         names = ["slug", *data]
         db.execute(
             f"INSERT INTO direct_indexers({', '.join(names)}) VALUES ({', '.join(['%s'] * len(names))})",
@@ -142,11 +213,12 @@ def save(
             db.execute(
                 f"UPDATE direct_indexers SET {sets}, updated_at=now() WHERE slug=%s", [*data.values(), slug]
             )
-        if any(c in data for c in ("url", "api_path", "kind")):
+        if engine or any(c in data for c in ("url", "api_path", "kind", "adapter")):
+            keep = engine or ({"mapping": mapping_of(existing)} if mapping_of(existing) else {})
             db.execute(
-                "UPDATE direct_indexers SET caps='{}'::jsonb, caps_checked_at=NULL, status='unknown', "
+                "UPDATE direct_indexers SET caps=%s, caps_checked_at=NULL, status='unknown', "
                 "consecutive_failures=0, backoff_until=NULL WHERE slug=%s",
-                (slug,),
+                (jsonb(keep), slug),
             )
     if api_key:
         get_vault().set(vault_name(slug), api_key)
@@ -266,10 +338,17 @@ def ensure_caps(row: dict[str, Any], client: NewznabClient) -> dict[str, Any]:
         caps, _ = client.caps()
     except SourceError:
         return caps  # search anyway with spec defaults; the search itself will classify the failure
-    get_db().execute(
-        "UPDATE direct_indexers SET caps=%s, caps_checked_at=now() WHERE slug=%s", (jsonb(caps), row["slug"])
-    )
+    store_caps(row, caps)
     return caps
+
+
+def store_caps(row: dict[str, Any], caps: dict[str, Any]) -> None:
+    """Bewaar opgehaalde capabilities; een veldtoewijzing in ``caps.mapping`` blijft staan."""
+    mapping = mapping_of(row)
+    get_db().execute(
+        "UPDATE direct_indexers SET caps=%s, caps_checked_at=now() WHERE slug=%s",
+        (jsonb({**caps, "mapping": mapping} if mapping else caps), row["slug"]),
+    )
 
 
 def search(
@@ -304,6 +383,8 @@ def test(row: dict[str, Any], *, api_key: str | None = None) -> dict[str, Any]:
         validate_url(row["url"])
     except ValueError as exc:
         return {"ok": False, "status": "offline", "message": str(exc)}
+    if engine_only(row):
+        return _engine_test(row)
     client = client_for(row, api_key=api_key, timeout=min(float(row.get("timeout_s") or 15), 20))
     try:
         caps, latency = client.caps()
@@ -342,6 +423,20 @@ def test(row: dict[str, Any], *, api_key: str | None = None) -> dict[str, Any]:
     }
 
 
+_ENGINE_STATUS = {"ok": "healthy", "auth_error": "auth_failed", "timeout": "offline"}
+
+
+def _engine_test(row: dict[str, Any]) -> dict[str, Any]:
+    """Proef via de engine voor een adapter zonder Newznab-vorm (rss, http_json, http_xml, html, definition)."""
+    from mso.features.indexer_engine import health  # laat: de engine leest dit register niet bij het laden
+
+    name, result = health.check_row(row)
+    ok = result.status == "ok"
+    return {"ok": ok, "status": _ENGINE_STATUS.get(result.status, "degraded"),
+            "message": f"{name}: {result.message}", "latency_ms": result.latency_ms,
+            **({} if ok else {"error_status": result.status})}
+
+
 # ------------------------------------------------------------------ periodic health check
 @jobs.handler("indexers.health")
 def health_job(ctx: jobs.JobContext) -> dict[str, Any]:
@@ -355,18 +450,21 @@ def health_job(ctx: jobs.JobContext) -> dict[str, Any]:
     ]
     for i, row in enumerate(rows):
         sid = source_id(row)
-        client = client_for(row)
         try:
-            caps, latency = client.caps()
+            if engine_only(row):  # geen Newznab-caps: de eigen adapter doet de proef
+                res = _engine_test(row)
+                if not res["ok"]:
+                    raise SourceError(res["error_status"], res["message"])
+                caps, latency = {k: v for k, v in (row.get("caps") or {}).items() if k != "mapping"}, \
+                    res["latency_ms"] or 0
+            else:
+                caps, latency = client_for(row).caps()
         except SourceError as exc:
             record_failure(row, exc.status, exc.message)
             outcomes.observe(sid, "health.ok", 0.0, {"status": exc.status})
             results[sid] = exc.status
         else:
-            get_db().execute(
-                "UPDATE direct_indexers SET caps=%s, caps_checked_at=now() WHERE slug=%s",
-                (jsonb(caps), row["slug"]),
-            )
+            store_caps(row, caps)
             record_success(row)
             outcomes.observe(sid, "health.ok", 1.0)
             outcomes.observe(sid, "health.latency_ms", float(latency))

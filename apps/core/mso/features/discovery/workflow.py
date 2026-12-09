@@ -265,6 +265,8 @@ def _process(db: Database, e: dict[str, Any], pref: str, auto: bool, hooks: Hook
             if (e["lifecycle"], e["reason"]) != ("wacht_op_jou", waiting_for):
                 _save(db, e, actor, lifecycle="wacht_op_jou", reason=waiting_for, duplicate_of=None)
             return
+        # shortcut: een catalogusregel draagt geen veldtoewijzing of definitie; alleen Newznab-achtige regels worden
+        # automatisch aangemaakt. De andere adapters zijn handmatig te koppelen (registry.save / de indexer-API).
         blocked = (f"adapter {e['adapter']} is nog niet beschikbaar" if e["adapter"] not in registry.KIND_PROTOCOL
                    else None if auto else "wacht op beheermodus (of pauze of noodrem actief)")
         if blocked:
@@ -274,7 +276,8 @@ def _process(db: Database, e: dict[str, Any], pref: str, auto: bool, hooks: Hook
         # stap 9: aanmaken in de stand proef, uit voor productiezoekvragen
         registry.save({"kind": e["adapter"], "label": e["label"], "url": e["url"], "api_path": e["api_path"],
                        "enabled": False, "scopes": list(e["scopes"]), "private": e["access_class"] in ("K5", "K6"),
-                       "daily_quota": int(e["access"].get("daily_quota") or 0)}, slug=e["id"])
+                       "daily_quota": int(e["access"].get("daily_quota") or 0),
+                       "access_class": e["access_class"]}, slug=e["id"])  # klasse uit de catalogusregel (B2)
         _save(db, e, actor, lifecycle="proef", reason="proefperiode gestart", direct_slug=e["id"],
               trial_until=_trial_end(), ok_probes=0, consecutive_failures=0, duplicate_of=None,
               close=PROPOSAL_KINDS, close_status="afgehandeld")
@@ -383,6 +386,13 @@ def _refuse(e: dict[str, Any], *classes: str) -> None:
         raise HTTPException(409, detail=f"Voor klasse {e['access_class']} onderneemt MSO deze handeling niet")
 
 
+def _require_writable() -> None:
+    """Een handeling die een indexer aan of uit zet: alleen in beheermodus en niet tijdens de noodrem."""
+    state.require_manage_mode()
+    if state.hold():
+        raise HTTPException(409, detail="De noodrem is actief; hef die eerst op voordat je een bron wijzigt")
+
+
 def choose(catalog_id: str, actor: str, db: Database | None = None) -> dict[str, Any]:
     """De eigenaar kiest voor deze bron (en aanvaardt daarmee zelf de voorwaarden of verplichtingen)."""
     db = db or get_db()
@@ -428,6 +438,7 @@ def disable(catalog_id: str, actor: str, reason: str, db: Database | None = None
     """Uitzetten met reden (nooit verwijderen). Een door de eigenaar uitgezette bron gaat nooit vanzelf weer aan."""
     db = db or get_db()
     e = _get(db, catalog_id)
+    _require_writable()
     _set_enabled(e, False)
     _save(db, e, actor, lifecycle="uit", reason=f"uitgezet door een beheerder: {reason}", owner_disabled=True,
           close=())
@@ -439,6 +450,7 @@ def reactivate(catalog_id: str, actor: str, db: Database | None = None) -> dict[
     db = db or get_db()
     e = _get(db, catalog_id)
     _refuse(e)
+    _require_writable()
     if e["lifecycle"] not in ("uit", "quarantaine"):
         raise HTTPException(409, detail="Alleen een bron die uit staat of in quarantaine is kan terug")
     has_row = bool(e["direct_slug"]) and registry.get_row(e["direct_slug"]) is not None

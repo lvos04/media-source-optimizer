@@ -8,6 +8,14 @@ Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies 
 Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat niet gevalideerd is:
 `IMPLEMENTATION_CHECKLIST.md`, `TEST_RESULTS.md` §0f.
 
+- **Herstel na de beveiligingsaudit (golf 3B, ronde 2):** de keuring van reguliere uitdrukkingen in definities weigert
+  nu elke herhaling binnen een lus; de toegangsklasse van een indexer wordt opgeslagen en een rij zonder klasse mag
+  alleen naar publieke adressen (voorheen stilzwijgend LAN); `::` wordt altijd geweigerd; de definitie-adapter keurt
+  downloadbestanden als de andere adapters; een kanarie wordt nooit actief zonder genoeg metingen; adapterkeuze en
+  definitie zijn via de indexer-API op te slaan; de planner volgt de hints van de Autopilot; uitzetten en terugzetten
+  in de ontdekking vragen beheermodus; voorbeeldregels tellen niet mee in de tellingen. Zie `TEST_RESULTS.md` §0h.
+  Bestaande, handmatig ingevoerde indexers houden K7 (de kolomstandaard van migratie 0700); nieuwe rijen uit de
+  ontdekking of de overstap krijgen hun eigen klasse.
 - **Indexer-engine:** eigen adapters voor Newznab, Torznab, Spotweb, RSS, JSON, XML en definities; veilige
   ophaallaag (adrescontrole, grenzen, doorverwijzingen), limiter en stroomonderbreker (migratie 0700).
 - **Definities:** veilige subset met eigen ontleder en bijwerkbeheer met proefstand en terugval (0710). Er zijn

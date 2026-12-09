@@ -7,6 +7,7 @@ de hosts die de definitie declareert; een link uit een antwoord naar een andere 
 from __future__ import annotations
 
 import hashlib
+import itertools
 import re
 from dataclasses import replace
 from datetime import datetime
@@ -14,6 +15,7 @@ from datetime import datetime
 from mso.domain.release import NormalizedRelease, parse_title
 from mso.features.indexer_definitions import interpreter
 from mso.features.indexer_definitions.parser import Definition
+from mso.features.indexer_engine.adapters.common import BaseAdapter
 from mso.features.indexer_engine.contract import (
     OTHER_CATEGORY,
     Adapter,
@@ -29,7 +31,7 @@ from mso.features.indexer_engine.contract import (
     SearchQuery,
     register_adapter,
 )
-from mso.features.indexer_engine.errors import EngineError
+from mso.features.indexer_engine.errors import FAILURE_STATUSES, EngineError
 
 _AUTH = {"apikey": ("api_key", "query"), "header": ("header", "header"), "cookie": ("cookie_door_gebruiker", "cookie")}
 _CHALLENGE_MARKS = (b"captcha", b"cf-chl", b"challenge-platform", b"cf_chl_", b"challenge-form")
@@ -38,10 +40,20 @@ _UNITS = {"": 0, "k": 1, "m": 2, "g": 3, "t": 4}
 _HASH = re.compile(r"[0-9a-fA-F]{40}")
 
 
+CANARY_SHARE = 10  # één op de zoveel bindingen gebruikt de kanarieversie (als die er is): zo krijgt zij metingen
+_turn = itertools.count(1)
+
+
 def _resolve(definition_id: str, canary: bool) -> Definition | None:
     from mso.features.indexer_definitions import updater  # laat: de adapter zelf kent geen opslag
 
     return updater.MANAGER.definition_for(definition_id, canary=canary)
+
+
+def _report(def_id: str, version: int, **counts: int) -> None:
+    from mso.features.indexer_definitions import updater  # laat: zie hierboven
+
+    updater.MANAGER.observe(def_id, version, **counts)
 
 
 def _number(text: str | None) -> int | None:
@@ -66,13 +78,30 @@ class DefinitionAdapter(Adapter):
         self._base = definition.links[0] if definition else ""
         self._hosts = definition.hosts if definition else frozenset()
         self._access = "K8"  # bij twijfel de strengste, tot een context de klasse geeft
+        self._managed = False  # True: de definitie komt uit de Update Manager en haar uitkomsten tellen daar mee
+
+    def observe(self, status: str, found: int = 0) -> None:
+        """Uitkomst van één zoekverzoek naar de Update Manager (kanarie-oordeel en terugval). Alleen wat over de
+        definitie zelf iets zegt telt: gelukt, storing van de bron of een onleesbaar antwoord; een limiet, quotum
+        of weigering niet. Een meetfout mag het zoeken nooit raken."""
+        if not self._managed or self.definition is None:
+            return
+        counts = ({"ok": 1, "found": int(found > 0)} if status == "ok" else {"parse_errors": 1}
+                  if status == "parse_error" else {"failed": 1} if status in FAILURE_STATUSES else None)
+        if counts:
+            try:
+                _report(self.definition.id, self.definition.version, **counts)
+            except Exception:  # noqa: S110 - meten is bijzaak
+                pass
 
     def _bind(self, ctx: AdapterContext | None = None) -> Definition:
         """De definitie van deze bron. Zonder vooraf meegegeven definitie komt de actieve (of, met de optie
         ``canary``, de kanarie-)versie uit de Update Manager."""
         if self.definition is None and ctx is not None:
             options = ctx.config.options
-            self.definition = _resolve(str(options.get("definition_id") or ""), bool(options.get("canary")))
+            canary = bool(options.get("canary")) or next(_turn) % CANARY_SHARE == 0
+            self.definition = _resolve(str(options.get("definition_id") or ""), canary)
+            self._managed = self.definition is not None
         if self.definition is None:
             raise EngineError("blocked_by_policy", "Geen actieve definitie voor deze bron")
         if ctx is not None:
@@ -175,16 +204,23 @@ class DefinitionAdapter(Adapter):
 
     # Download Resolution
     def resolve_download(self, ctx: AdapterContext, release: NormalizedRelease) -> Fetched:
+        """Zelfde keuring als ``BaseAdapter.resolve_download`` (NZB/.torrent-controle, releasepoort, magnet
+        gevalideerd), plus de eigen grens: alleen hosts die de definitie declareert."""
         self._bind(ctx)
-        url = release.download_url or ""
-        if url.lower().startswith("magnet:?"):
-            return Fetched("magnet", magnet=url)
+        url = release.download_url or str(release.extra.get("magnet") or "")
+        if url.lower().startswith("magnet:"):
+            if release.protocol != "torrent":
+                raise EngineError("parse_error", "De bron gaf een magnet in plaats van een NZB")
+            return BaseAdapter._magnet(url, release)
         own = interpreter.own_url(url, ctx.config.url, self._hosts) if url else None
         if own is None:
             raise EngineError("blocked_by_policy", "Downloadlink wijst buiten de adressen van de definitie")
         kind = "nzb" if release.protocol == "usenet" else "torrent"
         scoped = replace(ctx, allowed_hosts=self._hosts)
-        result = scoped.fetch(own, kind=kind, auth=self.authenticate(scoped), max_redirects=2)
-        if result.magnet:
-            return Fetched("magnet", magnet=result.magnet)
-        return Fetched(kind, result.body, content_type=result.content_type)  # type: ignore[arg-type]
+        auth = self.authenticate(scoped)
+        result = scoped.fetch(own, kind=kind, auth=auth, max_redirects=2, raise_for_status=False)
+        if not result.magnet:  # een doorverwijzing naar een magnet is een antwoord, geen fout (zoals BaseAdapter._get)
+            err = self.classify(result)
+            if err.status != "ok":
+                raise BaseAdapter._failed(scoped, err, auth, counted=err.status in FAILURE_STATUSES)
+        return BaseAdapter.verified(result, kind, release)

@@ -152,13 +152,14 @@ Vier sporen, elk in eigen bestaande mappen, dus opnieuw zonder overlap. Eén opt
 
 | # | Onderdeel | Status | Implementatiebestanden | Testbewijs | Afhankelijkheden | Acceptatiecriteria |
 |---|---|---|---|---|---|---|
-| G2-A | Zoekdienst en feeds aansluiten | Bezig | `apps/core/mso/features/search/{native,service,settings,models}.py`, `apps/core/mso/features/recovery/{result,candidates,fallback,api}.py`, `apps/core/mso/features/overview/api.py`. `backups.py` is **niet** aangepast en `test_ie_backup_restore.py` bestaat niet | `apps/core/tests/unit/test_native_wiring.py` — CI-run 81, job `python` (bronnen zijn mocks) | S1, S2, S3, S5, S6 | F-20, F-23, F-17; zoeken en feeds werken met Prowlarr uit; bestaande zoek- en feedtests groen; `test_ie_feed_filters.py`, `test_ie_history_view.py`, `test_ie_bulk.py` |
+| G2-A | Zoekdienst en feeds aansluiten | Bezig | `apps/core/mso/features/search/{native,service,settings,models}.py`, `apps/core/mso/features/recovery/{result,candidates,fallback,api}.py`, `apps/core/mso/features/overview/api.py`. `backups.py` hoefde niet te wijzigen (de dump bevat de hele database, zie O-9); de hersteltest is `apps/core/tests/test_backup_indexer_tables.py` (golf 3A-plus), niet `test_ie_backup_restore.py` | `apps/core/tests/unit/test_native_wiring.py` — CI-run 81, job `python` (bronnen zijn mocks) | S1, S2, S3, S5, S6 | F-20, F-23, F-17; zoeken en feeds werken met Prowlarr uit; bestaande zoek- en feedtests groen; `test_ie_feed_filters.py`, `test_ie_history_view.py`, `test_ie_bulk.py` |
 | G2-B | Autopilot-onderhoud en inbox | Bezig | eigen pakket `apps/core/mso/features/indexer_autopilot/` (in plaats van uitbreiding van `automation/`), `apps/core/mso/migrations/0760_indexer_autopilot.sql` | `apps/core/tests/unit/test_indexer_autopilot_db.py`, `apps/core/tests/unit/test_indexer_autopilot_engine.py`, `apps/core/tests/unit/test_indexer_autopilot_inbox.py`, `apps/core/tests/unit/test_indexer_autopilot_policy.py` — CI-run 81, job `python` | S1, S4, S5 | A §12, T §4.15, 4.19; `test_calm_inbox.py` uitgebreid, `test_ie_sec_authz.py`, `test_ie_autopilot_indexers.py` |
 | G2-C | Free-first | Bezig | eigen pakket `apps/core/mso/features/indexer_costs/`, `apps/core/mso/migrations/0770_indexer_costs.sql` | `apps/core/tests/unit/test_indexer_costs_api.py`, `apps/core/tests/unit/test_indexer_costs_engine.py`, `apps/core/tests/unit/test_indexer_costs_http.py` — CI-run 81, job `python` | S4, S5 | A §13; toegangsklasse vervangt `is_free_source`; indexer- en providerkosten gescheiden; `test_costs_free.py` aangepast, `test_ie_costs_freefirst.py` |
 | G2-D | UI (Peil) | Bezig | `apps/web/components/mso/indexers/beheer/{autopilot,beheer,migratie,ontdekking,prestaties}.tsx`, `apps/web/components/mso/overview/indexer-stats.tsx`, `apps/web/lib/api/indexerbeheer.ts`, `apps/web/lib/i18n/messages/nl/indexerbeheer.ts`, `apps/web/app/setup/page.tsx` | `apps/web/tests/unit/indexerbeheer.test.tsx` (18 tests, antwoorden in de vorm van de kern) — CI-run 81, job `web`. De bestaande schermproef (Playwright, job `e2e`) opent de twee indexerschermen en het overzicht; er is **geen** browsertest die de nieuwe handelingen doorloopt | routes van S3, S4, S5, S7 | A §14, T §4.13; alleen Peil-onderdelen; Nederlandse teksten; `test_ie_sec_xss` (web + Playwright) |
 | G2-E (optioneel, P2) | Alleen-lezen compat-deel van de Prowlarr-API | Niet gestart | geen | — (geen aangetoonde behoefte) | G2-A; aangetoonde behoefte | F-49; elke schrijfroute weigert; standaard uit; `test_ie_compat_readonly.py` |
 
-Ook in golf 2: `backups.py` krijgt de indeling van de nieuwe tabellen (A §8) — bij G2-A, met `test_ie_backup_restore.py`.
+Ook in golf 2 voorzien: `backups.py` met de indeling van de nieuwe tabellen (A §8). Uitkomst (golf 3A-plus, O-9): geen
+wijziging nodig, de dump bevat de hele database; de hersteltest is `apps/core/tests/test_backup_indexer_tables.py`.
 
 ## 6. Golf 3 — proeven over het geheel en afronding
 
@@ -175,6 +176,25 @@ Ook in golf 2: `backups.py` krijgt de indeling van de nieuwe tabellen (A §8) �
 G3-1, G3-2 en G3-4 kunnen naast elkaar worden geschreven (eigen bestanden); het draaien gaat één voor één via het
 testslot.
 
+### Golf 3B, ronde 2 — herstel van de audit N5 (9 dec 2026)
+
+| Punt | Status | Implementatiebestanden | Testbewijs (CI, job `python`; bronnen zijn mocks) |
+|---|---|---|---|
+| B1 regexkeuring | Bezig | `indexer_definitions/parser.py` | `test_indexer_definitions_parser.py` |
+| B2 toegangsklasse opgeslagen en toegepast | Bezig | `indexers/registry.py`, `indexers/api.py`, `indexer_engine/health.py`, `discovery/workflow.py`, `prowlarr_migration/steps.py` | `test_indexer_access_class.py` |
+| N1 `::` | Bezig | `mso/security.py` | `test_indexer_access_class.py` |
+| N2 adapterkeuze via het productpad | Bezig | `indexers/registry.py`, `indexers/api.py`, `search_orchestrator/sources.py` | `test_indexer_access_class.py`. Alle acht adapters zijn via `registry.save` en de API te koppelen; de veldtoewijzing van `http_json`, `http_xml` en `html` staat in `caps.mapping`. **Niet**: een inloggeheim voor deze adapters via het productpad (alleen `api_key` wordt opgeslagen), een scherm in de web-UI, en automatisch aanmaken door de ontdekking van iets anders dan een Newznab-achtige bron |
+| N3 kanarie | Bezig | `indexer_definitions/updater.py`, `indexer_engine/adapters/definition.py`, `search_orchestrator/sources.py` | `test_indexer_definitions_updater.py`. De zoekdienst meldt uitkomsten aan de Update Manager; één op de tien bindingen gebruikt de kanarie |
+| N4 autopilot-hints in de planner | Bezig | `search_orchestrator/{sources,planner,models}.py`, `search/native.py` | `test_search_orchestrator_profiles.py` |
+| N5 downloadcontrole definitie-adapter | Bezig | `indexer_engine/adapters/{common,definition}.py` | `test_indexer_definitions_interpreter.py` |
+| N6 SQL-injectietest en toewijzing | Bezig | `INDEXER_SECURITY_THREAT_MODEL.md` §5a | `test_indexer_security_sqli.py` |
+| N10 uitzetten/terugzetten | Bezig | `discovery/workflow.py` | `test_indexer_discovery_workflow.py` |
+| N11 voorbeelden buiten de tellingen | Bezig | `discovery/api.py` | `test_indexer_discovery_workflow.py`. De web-UI toont het aparte aantal voorbeelden nog niet |
+| N12 documenten, kringimport | Bezig | deze checklist, `TEST_RESULTS.md`, `indexer_definitions/__init__.py` | — |
+| N7, N8, N9, `StateStore`-vergrendeling, UI voor definitierondes | Niet gestart | — | buiten de opdracht van ronde 2 |
+
+Paden in deze tabel zijn relatief aan `apps/core/mso/features/` (code) en `apps/core/tests/unit/` (tests).
+
 ## 7. Poorten
 
 | Poort | Tussen | Voorwaarde |
@@ -188,13 +208,14 @@ testslot.
 
 - Niets is gecontroleerd tegen een echte NAS, Emby, MediaGuard, Sonarr/Radarr, Prowlarr, indexer, provider of
   account. Elke externe dienst in de tests is een simulator (mock).
-- De proeven over het geheel uit golf 3 (G3-1 pariteit, G3-2 verse installatie, G3-3 MediaGuard in stand `direct`,
-  G3-4 overstap met terugval) bestaan niet. Dat de onderdelen samen een volledige vervanging vormen, is dus niet
+- Van de proeven over het geheel uit golf 3 bestaat G3-1 (pariteit) niet; G3-2, G3-3 en G3-4 bestaan alleen op
+  kernniveau met simulators (`test_prowlarr_replacement_e2e.py`), niet als stackproef. Dat de onderdelen samen een volledige vervanging vormen, is dus niet
   aangetoond; alleen de onderdelen afzonderlijk en hun aansluiting in unit- en databasetests.
 - De nieuwe onderdelen in de web-UI hebben unittests en vallen onder de bestaande schermproef (opmaak,
   toegankelijkheid); geen browsertest doorloopt de nieuwe handelingen.
 - De prestatiemeting (G3-5) meet een referentie-uitwaaiering tegen de mock-farm, niet de engine zelf.
-- Gegevensherstel: `backups.py` is niet aangepast voor de nieuwe tabellen en er is geen hersteltest die ze dekt.
+- Gegevensherstel: `backups.py` is ongewijzigd omdat de dump de hele database bevat (O-9); de 14 nieuwe tabellen zijn
+  gedekt door `apps/core/tests/test_backup_indexer_tables.py` tegen de PostgreSQL van de testomgeving, niet op een NAS.
 - De testnamen in de kolom Acceptatiecriteria (`test_ie_*`) zijn de voornemens uit fase 0; de werkelijke
   testbestanden staan in de kolom Testbewijs. Of elke verplichte beveiligingstest uit T §5 daarin een tegenhanger
   heeft, is niet punt voor punt nagelopen; dat hoort bij de audit in golf 3B.

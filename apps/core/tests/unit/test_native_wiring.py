@@ -132,7 +132,8 @@ def test_bind_kiest_de_adapter_uit_de_rij() -> None:
     assert {"newznab", "torznab", "spotweb", "definition"} <= set(C.ADAPTERS)  # S2 en S3 aangemeld bij S1
     adapter, ctx = health.bind(rij("nzb", "newznab", adapter=None))  # bestaande rij: adapter volgt uit ``kind``
     assert adapter is not None and adapter.name == "newznab"
-    assert ctx.source_id == "direct:nzb" and ctx.access_class == "K7"
+    assert ctx.source_id == "direct:nzb" and ctx.access_class == "K1"  # zonder klasse: strengste publieke (B2)
+    assert health.bind(rij("lan", "newznab", access_class="K7"))[1].access_class == "K7"  # K7 alleen uitdrukkelijk
     adapter, ctx = health.bind(rij("tor", "newznab", adapter="torznab", access_class="K2"))
     assert adapter is not None and adapter.name == "torznab" and ctx.access_class == "K2"
     assert health.bind(rij("x", "newznab", adapter="bestaat-niet"))[0] is None

@@ -38,6 +38,7 @@ MAX_REGEX_LEN = 200
 MAX_REGEX_LOOPS = 4        # herhalingen per uitdrukking (zonder ^ vooraan telt het zoeken zelf als één herhaling);
 #                            met interpreter.MAX_REGEX_INPUT begrenst dit de rekentijd van één filterstap
 MAX_REGEX_REPEAT = 100     # hoogste telwaarde in {n,m}
+MAX_REGEX_WAYS = 4         # product van de keuzes buiten een herhaling (? telt 2, a|b het aantal takken)
 BUDGETS = {k: v for k, v in dict(globals()).items() if k.startswith("MAX_")}
 
 REASONS = ("te_groot", "ongeldige_yaml", "alias", "objecttag", "te_diep", "te_veel_knopen", "geen_mapping",
@@ -358,17 +359,20 @@ def load_yaml(data: bytes | str) -> Any:
 
 # ------------------------------------------------------------------ reguliere uitdrukkingen: keuren, niet vertrouwen
 def check_regex(pattern: str) -> re.Pattern[str]:
-    """Alleen uitdrukkingen zonder terugverwijzing, vooruit- of terugblik, geneste herhaling of keuze binnen een
-    herhaling, met hooguit ``MAX_REGEX_LOOPS`` herhalingen (zoeken zonder ``^`` telt mee). Zo is de rekentijd een
-    veelterm van lage graad in de (afgekapte) invoer en kan één filterstap de tijdgrens van de interpreter niet ver
-    overschrijden. Python kent geen tijdgrens binnen één uitdrukking; daarom deze keuring vooraf."""
+    """Alleen uitdrukkingen zonder terugverwijzing, vooruit- of terugblik, kwantor binnen een herhaling of keuze
+    binnen een herhaling, met hooguit ``MAX_REGEX_LOOPS`` herhalingen (zoeken zonder ``^`` telt mee) en hooguit
+    ``MAX_REGEX_WAYS`` combinaties van keuzes (elke ``?`` verdubbelt, elke ``a|b`` vermenigvuldigt met het aantal
+    takken). Zo is de rekentijd een veelterm van lage graad in de (afgekapte) invoer en kan één filterstap de
+    tijdgrens van de interpreter niet ver overschrijden. Python kent geen tijdgrens binnen één uitdrukking; daarom
+    deze keuring vooraf."""
     if not isinstance(pattern, str) or not pattern or len(pattern) > MAX_REGEX_LEN:
         raise _no("regex", f"Reguliere uitdrukking ontbreekt of is langer dan {MAX_REGEX_LEN} tekens")
     try:
         tree = _sre.parse(pattern)
         anchored = len(tree) > 0 and tree[0][0] is _sre_c.AT and tree[0][1] in (
             _sre_c.AT_BEGINNING, _sre_c.AT_BEGINNING_STRING)
-        loops = _regex_walk(tree, False) + (0 if anchored else 1)
+        ways = [1]
+        loops = _regex_walk(tree, False, ways) + (0 if anchored else 1)
         if loops > MAX_REGEX_LOOPS:
             raise _no("regex", f"Meer dan {MAX_REGEX_LOOPS} herhalingen in een reguliere uitdrukking")
         return re.compile(pattern)
@@ -378,29 +382,40 @@ def check_regex(pattern: str) -> re.Pattern[str]:
         raise _no("regex", "Reguliere uitdrukking is ongeldig") from None
 
 
-def _regex_walk(items: Any, looped: bool) -> int:
+def _regex_choice(ways: list[int], factor: int) -> None:
+    ways[0] *= factor
+    if ways[0] > MAX_REGEX_WAYS:
+        raise _no("regex", "Te veel optionele delen of keuzes in een reguliere uitdrukking")
+
+
+def _regex_walk(items: Any, looped: bool, ways: list[int]) -> int:
+    """Telt de herhalingen. Binnen een herhaling is élke kwantor verboden, ook ``?`` en ``{0,1}``: een rij
+    optionele delen in een lus zoekt exponentieel terug. Buiten een lus telt een optioneel deel als keuze."""
     loops = 0
     for op, arg in items:
         if op in (_sre_c.GROUPREF, _sre_c.GROUPREF_EXISTS, _sre_c.ASSERT, _sre_c.ASSERT_NOT):
             raise _no("regex", "Terugverwijzing of vooruit-/terugblik is niet toegestaan")
         if op in (_sre_c.MAX_REPEAT, _sre_c.MIN_REPEAT, _sre_c.POSSESSIVE_REPEAT):
-            _, high, sub = arg
+            low, high, sub = arg
+            if looped:
+                raise _no("regex", "Geneste herhaling is niet toegestaan")
+            if high != _sre_c.MAXREPEAT and high > MAX_REGEX_REPEAT:
+                raise _no("regex", f"Herhaling boven {MAX_REGEX_REPEAT} is niet toegestaan")
             if high == _sre_c.MAXREPEAT or high > 1:
-                if looped:
-                    raise _no("regex", "Geneste herhaling is niet toegestaan")
-                if high != _sre_c.MAXREPEAT and high > MAX_REGEX_REPEAT:
-                    raise _no("regex", f"Herhaling boven {MAX_REGEX_REPEAT} is niet toegestaan")
-                loops += 1 + _regex_walk(sub, True)
+                loops += 1 + _regex_walk(sub, True, ways)
             else:
-                loops += _regex_walk(sub, looped)
+                if low != high:
+                    _regex_choice(ways, 2)
+                loops += _regex_walk(sub, looped, ways)
         elif op is _sre_c.SUBPATTERN:
-            loops += _regex_walk(arg[3], looped)
+            loops += _regex_walk(arg[3], looped, ways)
         elif op is _sre_c.ATOMIC_GROUP:
-            loops += _regex_walk(arg, looped)
+            loops += _regex_walk(arg, looped, ways)
         elif op is _sre_c.BRANCH:
             if looped:
                 raise _no("regex", "Keuze binnen een herhaling is niet toegestaan")
-            loops += sum(_regex_walk(branch, looped) for branch in arg[1])
+            _regex_choice(ways, len(arg[1]))
+            loops += sum(_regex_walk(branch, looped, ways) for branch in arg[1])
     return loops
 
 

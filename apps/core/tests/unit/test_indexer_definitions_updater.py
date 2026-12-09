@@ -65,8 +65,13 @@ class Lab:
         return {v["version"]: v["state"] for v in self.store.get(def_id)["versions"]}
 
     def actief(self, def_id: str = "mso-testlab-html") -> Lab:
-        """Breng de jongste staged-versie via de kanarie naar actief."""
+        """Breng de jongste staged-versie via de kanarie naar actief. De kanarie krijgt eerst genoeg gezonde
+        metingen: zonder metingen promoveert zij nooit vanzelf (audit N5, N3)."""
         self.m.advance()
+        for record in self.store.all():
+            for v in record["versions"]:
+                if v["state"] == "canary":
+                    self.m.observe(record["id"], v["version"], ok=U.MIN_SAMPLES, found=U.MIN_SAMPLES)
         self.later(U.CANARY_HOURS + 1)
         self.m.advance()
         return self
@@ -84,6 +89,8 @@ def test_nieuwe_definitie_loopt_staged_canary_actief_met_log_en_audit() -> None:
     lab.later(U.CANARY_HOURS - 1)
     assert lab.m.advance() == []                                      # de kanariefase duurt standaard 24 uur
     lab.later(2)
+    assert lab.m.advance() == [] and lab.stand() == {1: "canary"}     # tijd alleen is geen bewijs: geen metingen
+    lab.m.observe("mso-testlab-html", 1, ok=U.MIN_SAMPLES, found=U.MIN_SAMPLES)
     assert lab.m.advance() == [{"id": "mso-testlab-html", "version": 1, "state": "actief"}]
     defn = lab.m.definition_for("mso-testlab-html")
     assert defn.version == 1 and defn.label == f"1:{sha(inhoud())[:12]}"
@@ -94,6 +101,25 @@ def test_nieuwe_definitie_loopt_staged_canary_actief_met_log_en_audit() -> None:
     beeld = lab.m.overview()[0]
     assert "content" not in beeld["versions"][0] and beeld["versions"][0]["provenance"]["license"] == "GPL-3.0-or-later"
     assert beeld["versions"][0]["provenance"]["sha256"] == sha(inhoud())
+
+
+def test_kanarie_zonder_voldoende_metingen_wordt_nooit_vanzelf_actief() -> None:
+    """Audit N5, N3: onder ``MIN_SAMPLES`` waarnemingen blijft de kanarie kanarie, hoe lang het ook duurt; pas met
+    genoeg metingen (of door een beheerder) wordt zij actief."""
+    lab = Lab()
+    lab.ronde({"mso-testlab-html": (1, inhoud())})
+    lab.m.advance()
+    lab.m.observe("mso-testlab-html", 1, ok=U.MIN_SAMPLES - 1, found=U.MIN_SAMPLES - 1)
+    for _ in range(5):
+        lab.later(U.CANARY_HOURS * 10)
+        assert lab.m.advance() == [] and lab.stand() == {1: "canary"}
+    assert lab.m.definition_for("mso-testlab-html") is None           # en dus door geen gewone zoekvraag gebruikt
+    lab.m.observe("mso-testlab-html", 1, ok=1, found=1)               # de twintigste meting
+    assert lab.m.advance() == [{"id": "mso-testlab-html", "version": 1, "state": "actief"}]
+    hand = Lab()                                                      # zonder metingen kan alleen een beheerder
+    hand.ronde({"mso-testlab-html": (1, inhoud())})
+    hand.m.advance()
+    assert hand.m.promote("mso-testlab-html", 1, "beheerder")["state"] == "actief"
 
 
 def test_automatisering_uit_dan_blijft_alles_staan_maar_een_beheerder_kan_een_stap_zetten() -> None:

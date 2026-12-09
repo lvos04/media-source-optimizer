@@ -225,7 +225,8 @@ def step5(run: dict[str, Any], body: dict[str, Any], actor: str, db: Database) -
         if row is None:
             registry.save({"kind": p["kind"], "label": p["name"], "url": p["url"], "api_path": p["api_path"],
                            "enabled": False, "scopes": p["scopes"], "private": p["private"],
-                           "daily_quota": p["daily_quota"]}, slug=p["slug"])
+                           "daily_quota": p["daily_quota"],
+                           "access_class": p["access_class"]}, slug=p["slug"])  # klasse uit de inventaris (B2)
         if p["slug"] not in created:
             created.append(p["slug"])
     return Outcome({"aangemaakt_in_proef": created,

@@ -167,6 +167,9 @@ def test_volledige_overstap_in_dertien_stappen(admin: Any, db: Any, manage_mode:
     assert [w["name"] for w in wacht["wacht_op_jou"]] == ["NZBgeek"] and wacht["overgenomen_geheimen"] == 0
     assert stap(admin, run, 5)["result"]["aangemaakt_in_proef"] == ["nzbgeek", "open-torz"]
     assert not registry.get_row("nzbgeek")["enabled"], "proef: nog uit voor zoekvragen"
+    klassen = {i["slug"]: i["access_class"] for i in db.fetchall("SELECT slug, access_class FROM direct_indexers")}
+    assert klassen["nzbgeek"] == nzb["access_class"] == "K4", "de klasse uit de inventaris staat op de rij (B2)"
+    assert "K7" not in klassen.values() and "K8" not in klassen.values()
 
     # zonder sleutel wordt de indexer niet getest; de eigenaar voert hem zelf in en herhaalt de stap
     assert stap(admin, run, 6)["result"]["werkt"] == 1

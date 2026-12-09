@@ -249,6 +249,9 @@ for (const theme of ["dark", "light"] as const) {
       if (deviceWidth === 1440) {
         for (const width of [320, 1024]) {
           await page.setViewportSize({ width, height: 900 });
+          // Vaste beginstand: na de tabroute blijft de pagina gescrold staan en telt axe een knop die
+          // half onder de vaste bovenbalk schuift als te klein doel (hing af van de rijhoogtes).
+          await page.evaluate(() => window.scrollTo(0, 0));
           await expectResponsivePeil(page, width);
         }
       }

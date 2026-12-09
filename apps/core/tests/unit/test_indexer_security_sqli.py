@@ -44,7 +44,6 @@ def ongeschonden(db: Any, extra: int = 0) -> None:
         assert db.scalar("SELECT to_regclass(%s) IS NOT NULL", (f"public.{tabel}",)) is True, tabel
     assert db.scalar("SELECT count(*) FROM direct_indexers") == 1 + extra
     assert db.scalar("SELECT access_class FROM direct_indexers WHERE slug='getuige'") == "K1"
-    assert db.scalar("SELECT count(*) FROM users") >= 1
 
 
 @pytest.mark.parametrize("aanval", AANVALLEN)
@@ -110,4 +109,5 @@ def test_api_paden_bestand_tegen_sql_injectie(admin: Any, viewer: Any, getuige: 
         assert 400 <= antwoord.status_code < 500, (antwoord.request.url, antwoord.status_code, antwoord.text)
     assert viewer.get("/api/v1/discovery/status").status_code == 200
     assert viewer.get(DIRECT).status_code == 200
+    assert db.scalar("SELECT count(*) FROM users") == 2          # beheerder en kijker bestaan nog
     ongeschonden(db, extra=1)

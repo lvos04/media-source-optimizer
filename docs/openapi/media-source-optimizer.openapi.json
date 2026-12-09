@@ -1029,6 +1029,41 @@
    },
    "DirectBody": {
     "properties": {
+     "access_class": {
+      "default": "K7",
+      "enum": [
+       "K1",
+       "K2",
+       "K3",
+       "K4",
+       "K5",
+       "K6",
+       "K7"
+      ],
+      "title": "Access Class",
+      "type": "string"
+     },
+     "adapter": {
+      "anyOf": [
+       {
+        "enum": [
+         "newznab",
+         "torznab",
+         "spotweb",
+         "rss",
+         "http_json",
+         "http_xml",
+         "html",
+         "definition"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Adapter"
+     },
      "api_key": {
       "anyOf": [
        {
@@ -1055,6 +1090,19 @@
       "title": "Daily Quota",
       "type": "integer"
      },
+     "definition_id": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Definition Id"
+     },
      "enabled": {
       "default": true,
       "title": "Enabled",
@@ -1074,6 +1122,18 @@
       "minLength": 1,
       "title": "Label",
       "type": "string"
+     },
+     "mapping": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mapping"
      },
      "private": {
       "default": false,
@@ -1141,6 +1201,47 @@
    },
    "DirectPatch": {
     "properties": {
+     "access_class": {
+      "anyOf": [
+       {
+        "enum": [
+         "K1",
+         "K2",
+         "K3",
+         "K4",
+         "K5",
+         "K6",
+         "K7"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Access Class"
+     },
+     "adapter": {
+      "anyOf": [
+       {
+        "enum": [
+         "newznab",
+         "torznab",
+         "spotweb",
+         "rss",
+         "http_json",
+         "http_xml",
+         "html",
+         "definition"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Adapter"
+     },
      "api_key": {
       "anyOf": [
        {
@@ -1179,6 +1280,19 @@
       ],
       "title": "Daily Quota"
      },
+     "definition_id": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Definition Id"
+     },
      "enabled": {
       "anyOf": [
        {
@@ -1202,6 +1316,18 @@
        }
       ],
       "title": "Label"
+     },
+     "mapping": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mapping"
      },
      "private": {
       "anyOf": [

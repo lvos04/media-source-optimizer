@@ -76,7 +76,7 @@ function SetupWizard() {
     setError(null);
     if (!voorkeurOvergeslagen) {
       try {
-        await api.post("/indexer-autopilot/settings", { enabled: autoIndexers, preference: autoIndexers ? "gratis_zelf" : "zelf_kiezen" });
+        await api.post("/indexer-autopilot/settings", { auto_manage_indexers: autoIndexers, auto_manage_free_indexers: autoIndexers });
       } catch (e) {
         // eerlijk melden en de installatie niet blokkeren: de tweede klik rondt af zonder deze voorkeur
         setVoorkeurOvergeslagen(true);

@@ -58,45 +58,55 @@ function RegelKnoppen({ e, reload }: { e: Pick<CatalogEntry, "id" | "label" | "l
   );
 }
 
-/** "Wacht op jou": bronnen waarvoor de eigenaar een account, sleutel of akkoord moet regelen. */
+/**
+ * "Wacht op jou": vragen van de ontdekking (account, sleutel, akkoord) en toestemmingen die het indexeronderhoud vraagt.
+ * Elk besluit gaat naar `POST /indexer-autopilot/inbox/{id}/decide`; alleen een beheerder mag beslissen.
+ */
 export function InboxInhoud({ inbox }: { inbox: Resource<Inbox> }) {
   const { t } = useI18n();
   const { can } = useSession();
   const { run, pending } = useAction();
   // de sleutel leeft alleen in dit veld tot het versturen; hij wordt nergens bewaard of teruggelezen
   const [sleutels, setSleutels] = useState<Record<string, string>>({});
-  const bewaar = async (id: string) => {
-    const ok = await run<{ secret: string }>(`secret-${id}`, "post", `/discovery/entries/${encodeURIComponent(id)}/secret`, { value: sleutels[id] }, t("ib.inbox.sleutelOpgeslagen"));
+  const besluit = async (id: string, decision: "approve" | "dismiss" | "snooze") => {
+    const secret = decision === "approve" ? sleutels[id] || undefined : undefined;
+    const ok = await run(`${decision}-${id}`, "post", `/indexer-autopilot/inbox/${encodeURIComponent(id)}/decide`, { decision, ...(secret ? { secret } : {}) }, t(`ib.inbox.gedaan.${decision}`));
     if (ok) { setSleutels((s) => ({ ...s, [id]: "" })); await inbox.reload(); }
   };
+  const isAdmin = can("admin");
   return (
-    <ResourceView resource={inbox} endpoint="GET /api/v1/discovery/inbox" compact isEmpty={(d) => d.groups.length === 0}
+    <ResourceView resource={inbox} endpoint="GET /api/v1/indexer-autopilot/inbox" compact isEmpty={(d) => d.items.length === 0}
       empty={<StateView kind="empty" compact title={t("ib.inbox.leeg")} body={t("ib.inbox.leegUitleg")} />}>
       {(d) => (
         <div className="list">
-          {d.groups.map((g) => (
-            <div key={g.catalog_id} className="list-row list-row--wrap" style={{ alignItems: "flex-start" }} data-testid={`inbox-${g.catalog_id}`}>
+          {d.items.map((i) => (
+            <div key={i.item_id} className="list-row list-row--wrap" style={{ alignItems: "flex-start" }} data-testid={`inbox-${i.item_id}`}>
               <div className="list-main">
-                <div className="list-title row wrap" style={{ gap: 6 }}>{g.label}<KlasseChip klasse={g.access_class} /></div>
-                {g.items.map((i) => (
-                  <dl key={i.id} className="kv" style={{ marginTop: 6 }}>
-                    <dt>{t("ib.inbox.vraag")}</dt><dd><strong>{i.title}</strong> {i.ask}</dd>
-                    <dt>{t("ib.inbox.waarom")}</dt><dd>{i.why}</dd>
-                    <dt>{t("ib.inbox.levertOp")}</dt><dd>{i.yields}</dd>
-                    <dt>{t("ib.inbox.nietsDoen")}</dt><dd>{i.if_ignored}</dd>
-                  </dl>
-                ))}
-                {can("admin") ? (
-                  <form className="mt-2 flex flex-wrap items-end gap-2" onSubmit={(e) => { e.preventDefault(); void bewaar(g.catalog_id); }}>
-                    <Field label={t("ib.inbox.sleutel")} htmlFor={`sleutel-${g.catalog_id}`} hint={t("ib.inbox.sleutelHint")}>
-                      <input id={`sleutel-${g.catalog_id}`} type="password" className="input" autoComplete="off" value={sleutels[g.catalog_id] ?? ""}
-                        onChange={(e) => setSleutels((s) => ({ ...s, [g.catalog_id]: e.target.value }))} />
-                    </Field>
-                    <Button type="submit" icon={KeyRound} disabled={!sleutels[g.catalog_id]} pending={pending === `secret-${g.catalog_id}`}>{t("ib.inbox.sleutelOpslaan")}</Button>
-                  </form>
-                ) : <div className="mt-2"><InlineState tone="neutral">{t("ib.alleenBeheerder")}</InlineState></div>}
+                <div className="list-title row wrap" style={{ gap: 6 }}>{i.label}<KlasseChip klasse={i.access_class} /></div>
+                <dl className="kv" style={{ marginTop: 6 }}>
+                  <dt>{t("ib.inbox.vraag")}</dt><dd><strong>{i.title}</strong> {i.ask}</dd>
+                  <dt>{t("ib.inbox.waarom")}</dt><dd>{i.why}</dd>
+                  <dt>{t("ib.inbox.nietsDoen")}</dt><dd>{i.if_ignored}</dd>
+                </dl>
+                {!isAdmin ? <div className="mt-2"><InlineState tone="neutral">{t("ib.alleenBeheerder")}</InlineState></div>
+                  : i.needs_secret && i.can_approve ? (
+                    <div className="mt-2">
+                      <Field label={t("ib.inbox.sleutel")} htmlFor={`sleutel-${i.item_id}`} hint={t("ib.inbox.sleutelHint")}>
+                        <input id={`sleutel-${i.item_id}`} type="password" className="input" autoComplete="off" maxLength={4000} value={sleutels[i.item_id] ?? ""}
+                          onChange={(e) => setSleutels((s) => ({ ...s, [i.item_id]: e.target.value }))} />
+                      </Field>
+                    </div>
+                  ) : null}
               </div>
-              <div className="list-aside"><RegelKnoppen e={{ id: g.catalog_id, label: g.label, lifecycle: "wacht_op_jou", access_class: g.access_class ?? "K1" }} reload={inbox.reload} /></div>
+              <div className="list-aside">
+                {!i.can_approve ? <span className="t-2">{t("ib.inbox.nietGoedTeKeuren")}</span> : (
+                  <Button size="sm" icon={i.needs_secret ? KeyRound : undefined} disabled={!isAdmin || (i.needs_secret && !sleutels[i.item_id])} pending={pending === `approve-${i.item_id}`} onClick={() => void besluit(i.item_id, "approve")}>
+                    {t(i.needs_secret ? "ib.inbox.sleutelOpslaan" : "ib.inbox.goedkeuren")}<span className="sr-only"> {i.label}</span>
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" disabled={!isAdmin} pending={pending === `snooze-${i.item_id}`} onClick={() => void besluit(i.item_id, "snooze")}>{t("ib.inbox.later")}<span className="sr-only"> {i.label}</span></Button>
+                <Button size="sm" variant="ghost" disabled={!isAdmin} pending={pending === `dismiss-${i.item_id}`} onClick={() => void besluit(i.item_id, "dismiss")}>{t("ib.inbox.wegzetten")}<span className="sr-only"> {i.label}</span></Button>
+              </div>
             </div>
           ))}
         </div>

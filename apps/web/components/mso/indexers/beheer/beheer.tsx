@@ -11,48 +11,53 @@ import { CatalogusInhoud, InboxInhoud, QuarantaineInhoud } from "@/components/ms
 import { DefinitiesInhoud, PrestatiesInhoud, ZoekprofielenInhoud } from "@/components/mso/indexers/beheer/prestaties";
 import { useAction } from "@/lib/api/actions";
 import { useResource } from "@/lib/api/hooks";
-import { kostenSoort, type DiscoveryCosts, type Inbox, type IndexerAutopilot } from "@/lib/api/indexerbeheer";
+import type { AutopilotStatus, CostSources, Inbox } from "@/lib/api/indexerbeheer";
 import type { MgStatus } from "@/lib/api/recovery";
 import type { IndexerSource, Protocol } from "@/lib/api/search";
 import { useI18n } from "@/lib/i18n";
 import { useSession } from "@/lib/session";
 
-/** Per geconfigureerde indexer: gratis of betaald, automatisch beheerd of handmatig vergrendeld (`manual_override`). */
+/**
+ * Per geconfigureerde indexer: gratis of betaald (kostenmodule) en automatisch beheerd of handmatig vergrendeld. Het
+ * onderhoud beheert alleen eigen indexers (`direct:<slug>`); een Prowlarr-bron valt er altijd buiten.
+ */
 function GeconfigureerdInhoud({ items }: { items: IndexerSource[] }) {
   const { t } = useI18n();
   const { can } = useSession();
   const { run, pending } = useAction();
-  const ap = useResource<IndexerAutopilot>("/indexer-autopilot");
-  const kosten = useResource<DiscoveryCosts>("/discovery/costs");
-  const beheer = ap.data?.indexers ? new Map(ap.data.indexers.map((i) => [i.source_id, i])) : null;
-  const prijs = kosten.data ? new Map(kosten.data.indexers.items.map((r) => [r.id, kostenSoort(r)])) : null;
-  const vergrendel = async (id: string, v: boolean) => {
-    await run(`mo-${id}`, "post", `/indexer-autopilot/indexers/${encodeURIComponent(id)}/override`, { manual_override: v }, t(v ? "ib.conf.vergrendeld" : "ib.conf.ontgrendeld"));
+  const ap = useResource<AutopilotStatus>("/indexer-autopilot/status");
+  const kosten = useResource<CostSources>("/indexer-costs/sources");
+  const slot = ap.data ? new Set(ap.data.overrides) : null;
+  const prijs = kosten.data ? new Map(kosten.data.items.map((r) => [r.source_id, r.paid])) : null;
+  const vergrendel = async (slug: string, v: boolean) => {
+    await run(`mo-${slug}`, "post", `/indexer-autopilot/overrides/${encodeURIComponent(slug)}`, { locked: v, reason: v ? t("ib.redenEigenaar") : "" }, t(v ? "ib.conf.vergrendeld" : "ib.conf.ontgrendeld"));
     await ap.reload();
   };
   if (items.length === 0) return <div className="px-4 py-3"><InlineState tone="neutral">{t("idx.empty.title")}</InlineState></div>;
   return (
     <>
-      {!ap.loading && !beheer ? <div className="px-4 pt-3"><InlineState tone="unknown">{t("ib.ap.nietBeschikbaar")}</InlineState></div> : null}
+      {!ap.loading && !slot ? <div className="px-4 pt-3"><InlineState tone="unknown">{t("ib.ap.nietBeschikbaar")}</InlineState></div> : null}
       <div className="table-wrap" tabIndex={0} role="region" aria-label={t("ib.tabelScroll")}>
         <table className="table table--compact table--stack">
           <thead><tr><th>{t("ib.cat.indexer")}</th><th>{t("ib.conf.herkomst")}</th><th>{t("ib.cat.kosten")}</th><th>{t("ib.conf.beheer")}</th><th>{t("ib.conf.vergrendel")}</th></tr></thead>
           <tbody>{items.map((i) => {
-            const b = beheer?.get(i.id);
+            const slug = i.origin === "direct" && i.id.startsWith("direct:") ? i.id.slice(7) : null;
             const soort = prijs?.get(i.id) ?? "onbekend";
-            const slot = b?.manual_override === true;
+            const vast = slug !== null && slot?.has(slug) === true;
+            const auto = slug !== null && ap.data?.auto_manage_indexers === true;
             return (
               <tr key={i.id} data-testid={`beheer-${i.id}`}>
                 <td className="cell-primary">{i.label}{!i.enabled ? <> <StatusChip tone="neutral" icon={null}>{t("ib.uit")}</StatusChip></> : null}</td>
                 <td data-label={t("ib.conf.herkomst")}>{t(`ib.conf.origin.${i.origin}`)}</td>
                 <td data-label={t("ib.cat.kosten")}><StatusChip tone={soort === "onbekend" ? "unknown" : "neutral"} icon={soort === "onbekend" ? undefined : null}>{t(`ib.kosten.${soort}`)}</StatusChip></td>
                 <td data-label={t("ib.conf.beheer")}>
-                  {!b ? <StatusChip tone="unknown">{t("status.unknown")}</StatusChip>
-                    : slot ? <StatusChip tone="neutral">{t("ib.conf.handmatig")}</StatusChip>
-                      : <StatusChip tone={b.managed === false ? "neutral" : "success"} icon={b.managed === false ? null : undefined}>{t(b.managed === false ? "ib.conf.nietBeheerd" : "ib.conf.automatisch")}</StatusChip>}
+                  {!slot ? <StatusChip tone="unknown">{t("status.unknown")}</StatusChip>
+                    : vast ? <StatusChip tone="neutral">{t("ib.conf.handmatig")}</StatusChip>
+                      : <StatusChip tone={auto ? "success" : "neutral"} icon={auto ? undefined : null}>{t(auto ? "ib.conf.automatisch" : "ib.conf.nietBeheerd")}</StatusChip>}
                 </td>
                 <td data-label={t("ib.conf.vergrendel")}>
-                  <Switch checked={slot} disabled={!beheer || !can("admin") || pending === `mo-${i.id}`} label={t("ib.conf.vergrendelLabel", { naam: i.label })} onChange={(v) => void vergrendel(i.id, v)} />
+                  {slug === null ? <span className="t-2">—</span>
+                    : <Switch checked={vast} disabled={!slot || !can("operator") || pending === `mo-${slug}`} label={t("ib.conf.vergrendelLabel", { naam: i.label })} onChange={(v) => void vergrendel(slug, v)} />}
                 </td>
               </tr>
             );
@@ -93,7 +98,7 @@ function MediaGuardSyncInhoud({ prowlarrConfigured, viaProwlarr }: { prowlarrCon
  */
 export function IndexerBeheer({ protocol, items, prowlarrConfigured }: { protocol: Protocol; items: IndexerSource[]; prowlarrConfigured: boolean }) {
   const { t, num } = useI18n();
-  const inbox = useResource<Inbox>("/discovery/inbox", undefined, 60_000);
+  const inbox = useResource<Inbox>("/indexer-autopilot/inbox", undefined, 60_000);
   const s = "span-12";
   return (
     <>

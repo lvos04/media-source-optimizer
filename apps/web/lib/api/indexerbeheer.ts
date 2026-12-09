@@ -2,13 +2,10 @@
  * Typen en pure rekenhulpen voor het indexerbeheer (ontdekking, scoring, definities, zoekorchestrator,
  * Prowlarr-overstap, autopilot en indexerkosten).
  *
- * De vormen van `/discovery`, `/scoring`, `/definitions`, `/search-orchestrator` en `/prowlarr-migration` volgen de
- * routes in apps/core. `/indexer-autopilot` en `/indexer-costs` bestonden bij het schrijven nog niet in de kern:
- * hun vorm hieronder is een AANNAME (alles optioneel) en elk veld wordt verdedigend gelezen. Ontbreekt een route
- * of veld, dan toont de UI "Nog niet gemeten" of "Niet beschikbaar", nooit een verzonnen getal.
+ * Elke vorm volgt de echte routes in apps/core (`/discovery`, `/scoring`, `/definitions`, `/search-orchestrator`,
+ * `/prowlarr-migration`, `/indexer-autopilot`, `/indexer-costs` en het blok `indexer_engine` van `/overview`).
+ * Ontbreekt een antwoord, dan toont de UI "Nog niet gemeten" of "Niet beschikbaar", nooit een verzonnen getal.
  */
-import type { IndexerSource } from "@/lib/api/search";
-
 export type Klasse = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7" | "K8";
 export const KLASSEN: Klasse[] = ["K1", "K2", "K3", "K4", "K5", "K6", "K7", "K8"];
 export type Stand = "ontdekt" | "wacht_op_jou" | "proef" | "actief" | "quarantaine" | "uit";
@@ -26,9 +23,13 @@ export interface DiscoveryStatus {
   by_lifecycle: Partial<Record<Stand, number>>; by_class: Partial<Record<Klasse, number>>; waiting: number;
   last_run: { started_at?: string | null; finished_at?: string | null; status?: string | null; [k: string]: unknown } | null;
 }
-export interface InboxItem { id: number; kind: string; title: string; ask: string; why: string; yields: string; if_ignored: string; created_at: string }
-export interface InboxGroup { catalog_id: string; label: string; access_class: Klasse | null; items: InboxItem[] }
-export interface Inbox { count: number; groups: InboxGroup[] }
+/** `GET /indexer-autopilot/inbox`: vragen van de ontdekking (`d-…`) en toestemmingen van het onderhoud (`a-…`). */
+export interface InboxItem {
+  item_id: string; source: "ontdekking" | "onderhoud"; slug: string; kind: string; requires: string; label: string;
+  access_class: Klasse | null; title: string; ask: string; why: string; if_ignored: string; created_at: string;
+  can_approve: boolean; needs_secret: boolean;
+}
+export interface Inbox { count: number; hidden: number; items: InboxItem[] }
 
 export interface CostRow { id: string; kind: string; label: string; enabled: boolean; billing: string | null; amount_cents: number | null; currency: string | null }
 export interface DiscoveryCosts {
@@ -92,35 +93,60 @@ export interface MigrationStatus {
 /** Stappen met eigen invoer van de eigenaar (zie StepBody in prowlarr_migration/api.py). */
 export const STAP_SCHADUW = 6, STAP_GOEDKEURING = 7, STAP_DUBBEL_PAD = 10, STAP_PROWLARR_UIT = 11, STAP_OBSERVATIE = 12;
 
-// ------------------------------------------------------------------ AANNAME: /indexer-autopilot en /indexer-costs
-export interface AutopilotMode { key: string; label: string; description?: string }
+// ------------------------------------------------------------------ /indexer-autopilot
+export const AUTOPILOT_MODI = ["alleen_lezen", "advies", "automatisch_veilig", "toestemming_nodig"] as const;
+export type AutopilotModus = (typeof AUTOPILOT_MODI)[number];
+/** `GET /indexer-autopilot/status` (ook het antwoord van `POST /settings`). */
+export interface AutopilotStatus {
+  auto_manage_indexers: boolean; auto_manage_free_indexers: boolean; mode: AutopilotModus; effective_mode: AutopilotModus;
+  read_only: boolean; emergency_stop: boolean; last_cycle_at: string | null; cooldown_active: boolean;
+  pending_inbox_count: number; recent_actions_count: number; overrides: string[]; settings: Record<string, number>;
+}
+/** Rij van `GET /indexer-autopilot/actions`; terugdraaien kan alleen bij `uitgevoerd` met `rollback_status: mogelijk`. */
 export interface AutopilotAction {
-  id: number | string; ts?: string | null; action?: string; summary?: string; source_label?: string | null;
-  reversible?: boolean; rolled_back?: boolean;
+  id: number; slug: string; kind: string; status: string; reason: string;
+  rollback_status: "mogelijk" | "niet_mogelijk" | "teruggedraaid"; created_at: string;
 }
-export interface ManagedIndexer { source_id: string; managed?: boolean; manual_override?: boolean }
-export interface IndexerAutopilot {
-  settings?: { enabled?: boolean; mode?: string; preference?: string };
-  modes?: AutopilotMode[];
-  stats?: { managed?: number | null; unique_coverage?: number | null; search_success?: number | null; actions_7d?: number | null };
-  indexers?: ManagedIndexer[];
-  actions?: AutopilotAction[];
-  mediaguard_sync?: { status?: string | null; last_sync_at?: string | null; feeds?: number | null; via_prowlarr?: boolean | null };
-}
-export interface Savings { low_cents?: number | null; high_cents?: number | null; estimate_cents?: number | null; currency?: string | null; confidence?: string | null }
-export interface IndexerCosts {
-  savings?: Savings | null;
-  opportunities?: Array<{ id?: string | number; label: string; explanation?: string; low_cents?: number | null; high_cents?: number | null; currency?: string | null }>;
-}
-export interface SimulationResult { savings?: Savings | null; notes?: string[]; coverage_change?: number | null }
+export interface AutopilotActions { items: AutopilotAction[]; count: number }
+/** `POST /indexer-autopilot/run-cycle`. */
+export interface CycleResult { dry_run: boolean; effective_mode: AutopilotModus; indexers: number; counts: Record<string, number> }
 
-/** Vier modi als de kern ze (nog) niet zelf opgeeft; de sleutels zijn een aanname, zie de kop van dit bestand. */
-export const STANDAARD_MODI = ["uit", "advies", "veilig", "volledig"] as const;
+// ------------------------------------------------------------------ /indexer-costs
+/** Blok `savings` van `GET /indexer-costs/overview`: bedragen in euro per maand. */
+export interface Savings {
+  min_monthly_eur: number | null; expected_monthly_eur: number | null; max_monthly_eur: number | null;
+  confidence_level: "hoog" | "middel" | "laag" | "onbekend"; sample_days: number; notices: string[]; explanation: string;
+}
+export interface CostRecommendation { source_id: string; label: string; monthly_eur: number | null; explanation: string[] }
+export const KANS_OORDELEN = ["mogelijk_overbodig", "simulatie_nodig", "simulatie_loopt"] as const;
+export interface IndexerCostsOverview {
+  period_days: number; savings: Savings; recommendations: Record<string, CostRecommendation[]>; notices: string[];
+}
+/** Rij van `GET /indexer-costs/sources`. */
+export interface CostSource { source_id: string; label: string; paid: "gratis" | "betaald" | "onbekend"; monthly_eur: number | null }
+export interface CostSources { items: CostSource[]; count: number }
+/** Rij van `GET /indexer-costs/simulations`; `result` bestaat pas na het stoppen. */
+export interface CostSimulation {
+  id: number; source_id: string; label: string | null; status: "loopt" | "gestopt"; planned_days: number; started_at: string;
+  result: { conclusion: string; days_run: number } | null;
+}
+export interface CostSimulations { items: CostSimulation[]; count: number }
 
-/** Bereik van een besparing: alleen als de kern beide grenzen gaf; anders null ("Nog niet gemeten"). */
-export function besparingsBereik(s: Savings | null | undefined): { laag: number; hoog: number; valuta: string } | null {
-  if (!s || typeof s.low_cents !== "number" || typeof s.high_cents !== "number") return null;
-  return { laag: Math.min(s.low_cents, s.high_cents) / 100, hoog: Math.max(s.low_cents, s.high_cents) / 100, valuta: s.currency || "EUR" };
+// ------------------------------------------------------------------ /overview (blok indexer_engine)
+export interface IndexerEngine {
+  available: boolean; reason?: string;
+  indexers: { total: number; active: number; trial: number; auto_managed: number; native_adapter: number; free: number; paid: number; problem: number; breakers_open: string[] };
+  discovery: { new: number; waiting_for_you: number };
+  search: { window_h: number; requests: number; with_results: number; success_ratio: number | null };
+  coverage: { own_releases: number; unique_releases: number };
+  mediaguard_sync: { available: boolean; mode: string; wanted_synced_at: string | null; partial: boolean };
+  prowlarr: { configured: boolean; used_for_search: boolean; used_for_feed: boolean; indexers: number; dependency: "geen" | "gedeeltelijk" | "volledig"; reason: string };
+}
+
+/** Bereik van een besparing in euro per maand; zonder kandidaten (`onbekend`) of zonder beide grenzen null. */
+export function besparingsBereik(s: Savings | null | undefined): { laag: number; hoog: number } | null {
+  if (!s || s.confidence_level === "onbekend" || typeof s.min_monthly_eur !== "number" || typeof s.max_monthly_eur !== "number") return null;
+  return { laag: s.min_monthly_eur, hoog: s.max_monthly_eur };
 }
 
 /** Gratis = prijs 0 of facturering "free"; betaald = prijs > 0; zonder prijs is het onbekend en telt het nergens mee. */
@@ -131,40 +157,23 @@ export function kostenSoort(row: Pick<CostRow, "billing" | "amount_cents">): "gr
 }
 
 export interface IndexerStats {
-  actief: number | null; beheerd: number | null; gratis: number | null; betaald: number | null; prijsOnbekend: number | null;
-  problemen: number | null; nieuw: number | null; zoeksucces: number | null; zoekBasis: number; dekking: number | null;
+  actief: number | null; beheerd: number | null; gratis: number | null; betaald: number | null; problemen: number | null;
+  nieuw: number | null; zoeksucces: number | null; zoekBasis: number; dekking: number | null;
   besparing: ReturnType<typeof besparingsBereik>; acties: number | null; prowlarrBronnen: number | null;
 }
 
-const BEANTWOORD: Array<string | null> = ["ok", "empty", null];
-
 /**
- * Dashboardcijfers uit echte antwoorden. Elke waarde is `null` zolang haar bron ontbreekt: een lege lijst geeft een
- * eerlijke 0, een ontbrekende bron nooit. Er staat hier geen enkel vast getal.
+ * Dashboardcijfers uit echte antwoorden. Elke waarde is `null` zolang haar bron ontbreekt of de kern het blok niet kon
+ * berekenen (`available: false`); een verhouding zonder metingen blijft null. Er staat hier geen enkel vast getal.
  */
-export function indexerStats(bron: {
-  indexers?: IndexerSource[] | null; discovery?: DiscoveryStatus | null; costs?: DiscoveryCosts | null;
-  autopilot?: IndexerAutopilot | null; indexerCosts?: IndexerCosts | null;
-}): IndexerStats {
-  const eigen = bron.indexers ? bron.indexers.filter((i) => !i.is_mso) : null;
-  const bevraagd = eigen ? eigen.filter((i) => i.stats?.last_search_at) : [];
-  const soorten = bron.costs ? bron.costs.indexers.items.map(kostenSoort) : null;
-  const tel = (soort: string) => (soorten ? soorten.filter((s) => s === soort).length : null);
-  const st = bron.autopilot?.stats;
-  const getal = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
-  const haperend = eigen ? eigen.filter((i) => i.enabled && i.stats?.last_search_at && !BEANTWOORD.includes(i.stats.last_status ?? null)).length : null;
-  const quarantaine = bron.discovery ? bron.discovery.by_lifecycle.quarantaine ?? 0 : null;
+export function indexerStats(bron: { engine?: IndexerEngine | null; autopilot?: AutopilotStatus | null; indexerCosts?: IndexerCostsOverview | null }): IndexerStats {
+  const e = bron.engine?.available ? bron.engine : null;
   return {
-    actief: eigen ? eigen.filter((i) => i.enabled).length : null,
-    beheerd: getal(st?.managed) ?? (bron.autopilot?.indexers ? bron.autopilot.indexers.filter((i) => i.managed !== false && !i.manual_override).length : null),
-    gratis: tel("gratis"), betaald: tel("betaald"), prijsOnbekend: tel("onbekend"),
-    problemen: haperend === null && quarantaine === null ? null : (haperend ?? 0) + (quarantaine ?? 0),
-    nieuw: bron.discovery ? bron.discovery.by_lifecycle.ontdekt ?? 0 : null,
-    zoeksucces: getal(st?.search_success) ?? (bevraagd.length ? bevraagd.filter((i) => BEANTWOORD.includes(i.stats?.last_status ?? null)).length / bevraagd.length : null),
-    zoekBasis: bevraagd.length,
-    dekking: getal(st?.unique_coverage),
-    besparing: besparingsBereik(bron.indexerCosts?.savings),
-    acties: getal(st?.actions_7d) ?? (bron.autopilot?.actions ? bron.autopilot.actions.length : null),
-    prowlarrBronnen: eigen ? eigen.filter((i) => i.origin === "prowlarr" && i.enabled).length : null,
+    actief: e?.indexers.active ?? null, beheerd: e?.indexers.auto_managed ?? null, gratis: e?.indexers.free ?? null,
+    betaald: e?.indexers.paid ?? null, problemen: e?.indexers.problem ?? null, nieuw: e?.discovery.new ?? null,
+    zoeksucces: e?.search.success_ratio ?? null, zoekBasis: e?.search.requests ?? 0,
+    dekking: e && e.coverage.own_releases > 0 ? e.coverage.unique_releases / e.coverage.own_releases : null,
+    besparing: besparingsBereik(bron.indexerCosts?.savings), acties: bron.autopilot?.recent_actions_count ?? null,
+    prowlarrBronnen: e?.prowlarr.indexers ?? null,
   };
 }

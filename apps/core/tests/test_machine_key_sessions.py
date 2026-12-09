@@ -28,12 +28,31 @@ EXPECTED_MATRIX_DIFFERENCES = {
                              {"version": 610, "name": "connector_idempotency", "applied_at": "<tijd>"},
                              {"version": 611, "name": "resource_samples", "applied_at": "<tijd>"},
                              {"version": 612, "name": "download_receipts", "applied_at": "<tijd>"},
-                             {"version": 613, "name": "download_item_proofs", "applied_at": "<tijd>"}],
+                             {"version": 613, "name": "download_item_proofs", "applied_at": "<tijd>"},
+                             {"version": 700, "name": "indexer_engine", "applied_at": "<tijd>"},
+                             {"version": 710, "name": "indexer_definitions", "applied_at": "<tijd>"},
+                             {"version": 720, "name": "discovery", "applied_at": "<tijd>"},
+                             {"version": 750, "name": "prowlarr_migration", "applied_at": "<tijd>"},
+                             {"version": 760, "name": "indexer_autopilot", "applied_at": "<tijd>"},
+                             {"version": 770, "name": "indexer_costs", "applied_at": "<tijd>"}],
         # S-P3-210 voegt imageherkomst toe. Zonder buildargumenten is ook de versie onbekend.
         "base_software_version": "1.6.0",
         "build_fields": ("git_sha", "build_time", "channel"),
     },
 }
+# Toevoegingen van de eigen indexer-engine (migraties 0700-0770). De matrix vergelijkt de bestaande velden met de
+# basismeting; wat hier staat wordt apart en exact getoetst en daarna uit het antwoord gehaald.
+ADDED_SETTING_PREFIXES = ("discovery.", "indexer_autopilot.", "orchestrator.", "scoring.")
+ADDED_SETTINGS = {"indexers.onboarding_preference", "search.native_engine"}
+ADDED_SETTINGS_COUNT = 56
+ADDED_SCHEDULES = {"definitions.update": 3600, "discovery.run": 3600, "indexer_autopilot.cycle": 900,
+                   "prowlarr_migration.observe": 3600, "scoring.trials": 3600}
+INDEXER_ENGINE_KEYS = {"available", "indexers", "discovery", "search", "coverage", "engine", "mediaguard_sync",
+                       "prowlarr"}
+
+
+def _added_setting(key):
+    return key in ADDED_SETTINGS or key.startswith(ADDED_SETTING_PREFIXES)
 
 
 def _signature(response):
@@ -47,8 +66,8 @@ def _assert_basis(name, outcomes):
     path = FIXTURES / f"machine_sessions_basis_{name}.json"
     before = json.loads(path.read_text())
     assert outcomes.keys() == before.keys()
-    for label, current in outcomes.items():
-        assert current == before[label], label
+    # Alle afwijkende labels in één melding: de fixture bewaart vingerafdrukken, geen antwoorden.
+    assert [label for label, current in outcomes.items() if current != before[label]] == []
 
 
 def _stable(value, key=""):
@@ -86,6 +105,16 @@ def _matrix_body(response, operation, caller, installed_schema):
     if operation == ("get", "/api/v1/settings"):
         # De registratievolgorde hangt af van welke modules pytest al heeft geïmporteerd.
         body["definitions"].sort(key=lambda definition: definition["key"])
+        added = [definition["key"] for definition in body["definitions"] if _added_setting(definition["key"])]
+        assert len(added) == ADDED_SETTINGS_COUNT
+        assert set(added) == {key for key in body["values"] if _added_setting(key)}
+        body["definitions"] = [definition for definition in body["definitions"] if definition["key"] not in added]
+        body["values"] = {key: value for key, value in body["values"].items() if key not in added}
+    if operation == ("get", "/api/v1/overview"):
+        engine = body.pop("indexer_engine")
+        assert engine.keys() == INDEXER_ENGINE_KEYS and engine["available"] is True
+        assert engine["indexers"]["total"] == 0 and engine["search"]["success_ratio"] is None
+        assert engine["prowlarr"]["dependency"] == "geen"
     if operation in (("get", "/api/v1/setup/status"), ("post", "/api/v1/setup/complete")):
         release = Path(__file__).resolve().parents[3] / "release/VERSION"
         assert body["version"] == VERSION == release.read_text().strip()
@@ -101,6 +130,9 @@ def _matrix_body(response, operation, caller, installed_schema):
             "failed_24h": 0, "next_run_at": "<tijd>",
         }
         body["items"].remove(sample)
+        added = [item for item in body["items"] if item["kind"] in ADDED_SCHEDULES]
+        assert {item["kind"]: item["every_s"] for item in added} == ADDED_SCHEDULES
+        body["items"] = [item for item in body["items"] if item["kind"] not in ADDED_SCHEDULES]
     if operation == ("get", "/api/v1/system/maintenance"):
         # De matrix blijft de bestaande antwoordvelden vergelijken. Toets de toevoegingen apart.
         assert body["retention"]["settings"].pop("retention.resource_samples_days") == 400

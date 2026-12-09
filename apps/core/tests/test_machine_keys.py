@@ -567,7 +567,12 @@ def test_migration_roundtrip_preserves_existing_tables(admin, operator, db, data
     made = create(admin)
     new_tables = {"machine_keys", "machine_key_requests", "machine_auth_limits", "connector_idempotency",
                   "resource_samples", "sab_send_receipts", "download_receipt_targets", "download_receipt_origin",
-                  "schema_migrations"}
+                  "schema_migrations",
+                  # migraties 0700-0770 (indexer-engine): alleen nieuwe tabellen, plus kolommen op direct_indexers
+                  "indexer_breakers", "indexer_definitions", "definition_updates", "indexer_catalog",
+                  "discovery_state", "discovery_inbox", "discovery_runs", "prowlarr_migrations",
+                  "indexer_autopilot_state", "indexer_autopilot_cycles", "indexer_autopilot_actions",
+                  "indexer_autopilot_inbox", "indexer_cost_subscriptions", "indexer_cost_simulations"}
     before = database_bytes(db)
     try:
         assert migrate_down(db, 607) == [770, 760, 750, 720, 710, 700, 613, 612, 611, 610, 609, 608]

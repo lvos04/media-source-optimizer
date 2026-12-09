@@ -10,7 +10,9 @@ import { KpiCard, Timeline } from "@/components/mg/domain";
 import { Card, LinkButton, PageHeader, StatusChip, type Tone } from "@/components/mg/primitives";
 import { ResourceView, StaleMark, StateView } from "@/components/mg/states";
 import { AutopilotCard, WaitingCard } from "@/components/mso/automation/autopilot-summary";
+import { IndexerAutopilotKaart } from "@/components/mso/indexers/beheer/autopilot";
 import { GoalsCard } from "@/components/mso/overview/goals-card";
+import { IndexerStatsSectie } from "@/components/mso/overview/indexer-stats";
 import { RiskChip } from "@/components/mso/risk-chip";
 import type { Risk } from "@/lib/api/contracts";
 import { useResource } from "@/lib/api/hooks";
@@ -46,6 +48,8 @@ export default function OverviewPage() {
         <GoalsCard />
         <WaitingCard className="span-12" />
         <AutopilotCard className="span-12" />
+        <IndexerAutopilotKaart className="span-12" id="autopilot-overzicht" />
+        <IndexerStatsSectie className="span-12" />
       </div>
       {ov.error && !o ? (
         <ResourceView resource={ov} endpoint="GET /api/v1/overview">{() => null}</ResourceView>

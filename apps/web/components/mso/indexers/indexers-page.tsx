@@ -7,6 +7,7 @@ import { KpiCard } from "@/components/mg/domain";
 import { Button, Card, PageHeader } from "@/components/mg/primitives";
 import { ResourceView, StaleMark, StateView } from "@/components/mg/states";
 import { useToast } from "@/components/mg/toast";
+import { IndexerBeheer } from "@/components/mso/indexers/beheer/beheer";
 import { DirectIndexerDialog } from "@/components/mso/indexers/direct-dialog";
 import { EndpointPanel } from "@/components/mso/indexers/endpoint-panel";
 import { IndexerTable } from "@/components/mso/indexers/indexer-table";
@@ -54,6 +55,7 @@ export function IndexersPage({ protocol }: { protocol: Protocol }) {
             reason={staleReason ?? (ready && avgRel === null ? t("idx.kpi.noReliability", { n: num(measured.length) }) : undefined)} />
           <KpiCard label={t("idx.kpi.private")} icon={Lock} loading={list.loading} value={num(items.filter((i) => i.private).length)} unavailable={!ready} reason={staleReason} />
         </div>
+        <IndexerBeheer protocol={protocol} items={items} prowlarrConfigured={Boolean(list.data?.prowlarr_configured)} />
         <Card className="span-12" title={t("idx.list")} sub={t("idx.listSub")} flush>
           <ResourceView resource={list} endpoint="GET /api/v1/indexers" isEmpty={(d) => d.items.filter((i) => !i.is_mso).length === 0}
             empty={<StateView kind="empty" title={t("idx.empty.title")} body={t("idx.empty.body")}

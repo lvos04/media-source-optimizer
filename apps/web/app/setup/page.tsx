@@ -31,6 +31,8 @@ function SetupWizard() {
   const [mode, setMode] = useState<OperatingMode>("read_only");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [autoIndexers, setAutoIndexers] = useState(true);
+  const [voorkeurOvergeslagen, setVoorkeurOvergeslagen] = useState(false);
 
   const check = useCallback(async () => {
     setPhase("checking");
@@ -72,6 +74,17 @@ function SetupWizard() {
   const complete = async () => {
     setPending(true);
     setError(null);
+    if (!voorkeurOvergeslagen) {
+      try {
+        await api.post("/indexer-autopilot/settings", { enabled: autoIndexers, preference: autoIndexers ? "gratis_zelf" : "zelf_kiezen" });
+      } catch (e) {
+        // eerlijk melden en de installatie niet blokkeren: de tweede klik rondt af zonder deze voorkeur
+        setVoorkeurOvergeslagen(true);
+        setError(t("ib.setup.voorkeurMislukt", { message: errorMessage(e) }));
+        setPending(false);
+        return;
+      }
+    }
     try {
       await api.post("/setup/complete", { mode });
       router.replace("/");
@@ -111,6 +124,10 @@ function SetupWizard() {
               <span><strong className="row" style={{ gap: 6 }}><Bot className="ico ico-sm" aria-hidden="true" />{t("setup.modeAutopilot")}</strong><span className="t-2">{t("setup.modeAutopilotBody")}</span></span>
             </label>
           </div>
+          <label className="choice accept-box min-h-touch" data-testid="setup-auto-indexers">
+            <input type="checkbox" checked={autoIndexers} onChange={(e) => { setAutoIndexers(e.target.checked); setVoorkeurOvergeslagen(false); }} />
+            <span><strong>{t("ib.setup.voorkeur")}</strong> <span className="t-2">{t("ib.setup.voorkeurUitleg")}</span></span>
+          </label>
           <div className="row-between">
             <Button icon={ArrowLeft} onClick={() => setStep(1)}>{t("action.previous")}</Button>
             <Button variant="primary" onClick={() => setStep(3)}>{t("action.next")} <ArrowRight className="ico" aria-hidden="true" /></Button>
@@ -121,7 +138,7 @@ function SetupWizard() {
       {step === 3 ? (
         <div className="stack">
           <div><h1 className="page-title">{t("setup.summaryTitle")}</h1><p className="page-sub">{t("setup.summarySub")}</p></div>
-          <Summary mode={mode} />
+          <Summary mode={mode} autoIndexers={autoIndexers} />
           {error ? <InlineState tone="danger" role="alert">{error}</InlineState> : null}
           <div className="row-between">
             <Button icon={ArrowLeft} onClick={() => setStep(2)}>{t("action.previous")}</Button>
@@ -206,7 +223,7 @@ function ConnectorsStep({ onNext }: { onNext: () => void }) {
   );
 }
 
-function Summary({ mode }: { mode: OperatingMode }) {
+function Summary({ mode, autoIndexers }: { mode: OperatingMode; autoIndexers: boolean }) {
   const { t } = useI18n();
   const connectors = useResource<Connector[] | { items: Connector[] }>("/connectors");
   const rows = sortConnectors(itemsOf(connectors.data));
@@ -221,6 +238,7 @@ function Summary({ mode }: { mode: OperatingMode }) {
       ))}
       {connectors.error ? <><dt>{t("setup.stepConnectors")}</dt><dd className="t-danger">{connectors.error.message}</dd></> : null}
       <dt>{t("setup.summaryMode")}</dt><dd><strong>{mode === "autopilot" ? t("setup.modeAutopilot") : mode === "manage" ? t("setup.modeManage") : t("setup.modeReadOnly")}</strong></dd>
+      <dt>{t("ib.setup.samenvatting")}</dt><dd>{t(autoIndexers ? "ib.aan" : "ib.uit")}</dd>
     </dl>
   );
 }

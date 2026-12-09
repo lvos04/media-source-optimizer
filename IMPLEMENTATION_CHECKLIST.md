@@ -171,7 +171,7 @@ wijziging nodig, de dump bevat de hele database; de hersteltest is `apps/core/te
 | G3-4 | Overstapproef met terugval | Bezig | `apps/core/tests/unit/test_prowlarr_replacement_e2e.py` proef (c), op kernniveau: 13 stappen tegen een **mock**-Prowlarr met proef en schaduwvergelijking via de eigen engine tegen simulators, echte back-up (PostgreSQL), daarna volledige terugval naar de begintoestand; de mock-Prowlarr is alleen gelezen. `tests/stack/ie_overstap.py` bestaat niet | pytest met PostgreSQL, job `python`; CI-run: zie golfrapport 3A-plus | S7, golf 2 | 13 stappen tegen de simulatoren; terugval herstelt de begintoestand; Prowlarr-simulator ongemoeid buiten MSO's eigen registratie |
 | G3-5 | Prestatieproef | Bezig | `docs/test-evidence/ie-prestatie.{json,md}`, `PERFORMANCE_RESULTS.md` | lokaal: `nice -n 19 python tests/stack/ie_prestatie.py` met 10/50/100/250/500 gesimuleerde indexers (mock-farm). De proef meet een referentie-uitwaaiering, **niet** de engine; geheugen van de worker en databasegrootte zijn niet gemeten | S8-4, golf 2 | gemeten waarden voor 10/50/100/250/500 naast de streefwaarden uit A §15.1; afwijking verklaard |
 | G3-6 | Image en manifest | Niet gestart | `deploy/` is ongewijzigd; er is geen meegeleverde catalogus | de bestaande image- en upgradeproeven zijn groen (CI-run 81, jobs `images`, `allinone`, `stack`) | G3-5 | meegeleverde catalogus met herkomst- en licentiebestand in de image; upgrade vanaf de vorige versie met terugval |
-| G3-7 | Documentatie | Bezig | `AUTONOMOUS_INDEXER_DISCOVERY.md`, `MEDIAGUARD_NATIVE_INTEGRATION.md`, `PROWLARR_MIGRATION_GUIDE.md`, `PERFORMANCE_RESULTS.md`, `TEST_RESULTS.md`, `CHANGELOG.md`, deze checklist. `ARCHITECTURE.md`, `SECURITY.md`, `docs/USER_GUIDE.md`, `docs/MIGRATION.md`, `README.md` zijn nog niet bijgewerkt; `SECURITY_AUDIT.md` volgt in golf 3B | n.v.t. (documenten) | alles hierboven | documenten beschrijven wat gebouwd en getest is; de gewijzigde interface MSO↔MediaGuard staat in het projectoverzicht (integratie-reviewer) |
+| G3-7 | Documentatie | Bezig | `AUTONOMOUS_INDEXER_DISCOVERY.md`, `MEDIAGUARD_NATIVE_INTEGRATION.md`, `PROWLARR_MIGRATION_GUIDE.md`, `PERFORMANCE_RESULTS.md`, `TEST_RESULTS.md`, `CHANGELOG.md`, deze checklist. `ARCHITECTURE.md`, `SECURITY.md`, `docs/USER_GUIDE.md`, `docs/MIGRATION.md`, `README.md` zijn nog niet bijgewerkt; `SECURITY_AUDIT.md` (golf 3B) vat de audit N5 samen | n.v.t. (documenten) | alles hierboven | documenten beschrijven wat gebouwd en getest is; de gewijzigde interface MSO↔MediaGuard staat in het projectoverzicht (integratie-reviewer) |
 
 G3-1, G3-2 en G3-4 kunnen naast elkaar worden geschreven (eigen bestanden); het draaien gaat één voor één via het
 testslot.
@@ -194,6 +194,17 @@ testslot.
 | N7, N8, N9, `StateStore`-vergrendeling, UI voor definitierondes | Niet gestart | — | buiten de opdracht van ronde 2 |
 
 Paden in deze tabel zijn relatief aan `apps/core/mso/features/` (code) en `apps/core/tests/unit/` (tests).
+
+### Golf 3B, ronde 2b — slot van de audit N5 (9 dec 2026)
+
+| Punt | Status | Implementatiebestanden | Testbewijs |
+|---|---|---|---|
+| R2-1 proef, gezondheidscontrole, caps en zoeken van publieke bronnen via de engine | Bezig | `indexers/registry.py`, `indexers/api.py`, `indexer_engine/health.py`, `indexer_engine/adapters/newznab.py`, `discovery/workflow.py`, `search/native.py` | `test_indexer_access_class.py`; mutatieproef van N5: 6 van 6 mutaties gevangen (PostgreSQL 16) |
+
+Eindcommit `cc5dd8c`, CI-run 87 (volledige set, 9 van 9 jobs `success`), oordeel N5: `DOORLATEN`. Het overzicht van de
+hele audit, de open kleine punten (N7, N8, N9, R2-2 t/m R2-6, K-1 t/m K-3) en wat niet gevalideerd is, staat in
+`SECURITY_AUDIT.md`. Sinds `cc5dd8c` gebruikt alleen een K7-rij in Newznab-vorm nog de directe client; de laatste zin
+van O-10 geldt dus alleen nog voor K7.
 
 ## 7. Poorten
 

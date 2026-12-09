@@ -8,6 +8,10 @@ Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies 
 Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat niet gevalideerd is:
 `IMPLEMENTATION_CHECKLIST.md`, `TEST_RESULTS.md` §0f.
 
+- **Beveiligingsaudit (golf 3B, slot):** proef, gezondheidscontrole, caps en zoeken van een bron met een publieke
+  klasse lopen nu altijd via de engine; alleen een K7-bron gebruikt nog de directe client (R2-1, commit `cc5dd8c`).
+  CI-run 87 op `cc5dd8c`: 9 van 9 jobs `success`. Oordeel van de onafhankelijke audit N5: `DOORLATEN`. Overzicht,
+  open kleine punten en wat niet gevalideerd is: `SECURITY_AUDIT.md`.
 - **Herstel na de beveiligingsaudit (golf 3B, ronde 2):** de keuring van reguliere uitdrukkingen in definities weigert
   nu elke herhaling binnen een lus; de toegangsklasse van een indexer wordt opgeslagen en een rij zonder klasse mag
   alleen naar publieke adressen (voorheen stilzwijgend LAN); `::` wordt altijd geweigerd; de definitie-adapter keurt

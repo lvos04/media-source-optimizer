@@ -198,10 +198,13 @@ def fetch(url: str, *, policy: FetchPolicy | None = None, kind: str = "search",
     raise EngineError("error", "Doorverwijzing niet toegestaan of keten te lang")
 
 
+XINCLUDE = "{http://www.w3.org/2001/XInclude}"
+
+
 # ------------------------------------------------------------------ één ingang voor XML en JSON
 def parse_xml(body: bytes, *, max_nodes: int = MAX_XML_NODES, max_depth: int = MAX_DEPTH) -> Any:
-    """De enige XML-ingang voor adapters: geen DTD, geen entiteiten, geen externe verwijzingen, begrensd in
-    aantal knopen en nestdiepte. Geeft het wortelelement; elke afwijking is ``parse_error``."""
+    """De enige XML-ingang voor adapters: geen DTD, geen entiteiten, geen externe verwijzingen, geen XInclude,
+    begrensd in aantal knopen en nestdiepte. Geeft het wortelelement; elke afwijking is ``parse_error``."""
     root, depth, nodes = None, 0, 0
     try:
         for event, element in SafeET.iterparse(io.BytesIO(body), events=("start", "end"), forbid_dtd=True,
@@ -214,6 +217,8 @@ def parse_xml(body: bytes, *, max_nodes: int = MAX_XML_NODES, max_depth: int = M
                 root = element
             if depth > max_depth or nodes > max_nodes:
                 raise EngineError("parse_error", "XML te diep genest of te veel knopen")
+            if isinstance(element.tag, str) and element.tag.startswith(XINCLUDE):
+                raise EngineError("parse_error", "XML geweigerd of onleesbaar")  # nooit een ander document inlezen
     except EngineError:
         raise
     except (DefusedXmlException, SyntaxError, ValueError, LookupError):

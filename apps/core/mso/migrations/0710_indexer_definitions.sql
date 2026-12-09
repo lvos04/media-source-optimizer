@@ -1,8 +1,6 @@
--- UITGESTELD (spoor S3, onderdeel S3-3): deze migratie is NIET actief en is nooit gedraaid.
--- Reden (gelijk aan 0700 van spoor S1): bestaande tests buiten dit spoor leggen de migratielijst hard vast. Activeren
--- hoort bij één schrijver in golf 2: verplaats dit bestand naar apps/core/mso/migrations/0710_indexer_definitions.sql,
--- werk die tests bij en vervang ``updater.StateStore`` (nu rijen in system_state) door deze tabellen.
--- Alleen toevoegend. ``indexer_catalog`` hoort bij spoor S4 (0720) en staat hier bewust niet.
+-- Indexerdefinities en het wijzigingslog van de Update Manager (spoor S3, geactiveerd in golf 2). Alleen toevoegend.
+-- De Update Manager bewaart zijn stand nog in system_state (updater.StateStore); deze tabellen zijn de bestemming.
+-- indexer_catalog hoort bij spoor S4 (0720) en staat hier bewust niet.
 
 -- migrate:up
 CREATE TABLE indexer_definitions (

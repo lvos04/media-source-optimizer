@@ -357,15 +357,22 @@ getal en geen beslissing.
 
 ### 7.1 Zeven zoekprofielen
 
-| Profiel | Wanneer | Bronkeuze | Budget |
+De namen en waarden zijn die van de zoekorchestrator (`search_orchestrator/profiles.py`, spoor S6); dat bestand is
+de bron, deze tabel de samenvatting.
+
+| Profiel (sleutel) | Wanneer | Bronkeuze | Budget |
 |---|---|---|---|
-| **Interactief** | iemand zoekt in de UI | alle actieve bronnen die passen, beste eerst | kort tijdbudget, hoge prioriteit |
-| **Automatisch** | Sonarr/Radarr vraagt via de feed (`tvsearch`/`movie` met id) | beste K bronnen voor de categorie + verkenning | middel |
-| **RSS-volgen** | tekstloze feedvraag | bronnen met `rss`; antwoord uit een korte cache | laag, vaste cadans |
-| **Herstel** | Recovery Engine zoekt een vervanger | breed, ook het andere protocol; kwaliteitspoorten van MediaGuard | ruim tijdbudget, lage prioriteit |
-| **Inhalen** | achterstand of oud materiaal | bronnen met hoge diepte/retentie | traag, alleen binnen quotumruimte |
-| **Zuinig** | Free-first: eerst gratis | K1–K3 eerst; betaalde alleen als de eerste ronde niets bruikbaars gaf | twee ronden |
-| **Diagnose** | test, proefperiode, gezondheid | één bron | minimaal, telt niet mee in de score van anderen |
+| **Snelste resultaat** (`snelste_resultaat`) | zo snel mogelijk een bruikbaar antwoord | beste 6, nadruk op latentie en beschikbaarheid; stopt bij de eerste vondst | 6 s, 8 verzoeken |
+| **Beste kwaliteit** (`beste_kwaliteit`) | de beste release telt, niet de snelste | beste 10 op resultaat- en downloadkwaliteit; wacht alle antwoorden af | 20 s, 14 verzoeken |
+| **Maximale dekking** (`maximale_dekking`) | zo veel mogelijk verschillende vondsten | beste 16, ook bronnen in proef; ruime terugval | 30 s, 24 verzoeken |
+| **Laagste kosten** (`laagste_kosten`) | Free-first | eerst gratis bronnen; betaalde alleen als dat te weinig oplevert | 20 s, 12 verzoeken |
+| **Minimaal API-verbruik** (`minimaal_api_verbruik`) | quotum sparen | één bron tegelijk, stopt bij de eerste vondst, laat quotum staan; lange cache | 20 s, 3 verzoeken |
+| **Gebalanceerd** (`gebalanceerd`) | de standaard: de UI en de eigen feeds (`/newznab/api`, `/torznab/api`) | de best scorende 8 voor de doelgroep, plus één verkenning | 12 s, 12 verzoeken |
+| **Herstelzoekopdracht** (`herstelzoekopdracht`) | de Recovery Engine zoekt een vervanger | breed, ook het andere protocol; MediaGuard beslist over de kwaliteit | 45 s, 20 verzoeken, geen cache |
+
+Een vraag zonder tekst en zonder id (RSS-volgen van Sonarr/Radarr, de proef van een afnemer) loopt niet door een
+profiel: de zoekdienst haalt per indexer de nieuwste releases op via `adapter.rss` (`search/native.py`). Het
+standaardprofiel is de instelling `orchestrator.default_profile`.
 
 ### 7.2 Planning
 
@@ -434,7 +441,7 @@ teruggehaald en gecontroleerd. Scores, proeven, onderbrekers en migratielopen ga
 | **Integriteit** | een overzichtsbestand met per definitie naam, versie en SHA-256; het overzicht zelf wordt gecontroleerd tegen een SHA-256 die via het vertrouwde kanaal komt (bij de meegeleverde catalogus: in de image). Een afwijking weigert de hele ronde |
 | **Schema-validatie** | tegen het eigen schema van de veilige subset; een onbekend veld is een weigering, geen waarschuwing |
 | **Statische controle** | adressen (alleen https, publiek), aantal en begrenzing van uitdrukkingen, geen verboden constructies |
-| **Gefaseerde uitrol** | `staged` (gedownload, gevalideerd) → `canary` (alleen profiel Diagnose en een klein deel van het verkeer, standaard 24 uur) → `actief` |
+| **Gefaseerde uitrol** | `staged` (gedownload, gevalideerd) → `canary` (alleen de zoekproef en een klein deel van het verkeer, standaard 24 uur) → `actief` |
 | **Quarantaine** | een definitie die de validatie niet haalt, in de kanariefase slechter presteert, of nep-releases oplevert, gaat naar `quarantaine` en wordt niet meer gebruikt; één item in "Wacht op jou" |
 | **Automatische terugval** | zakt na een update de ondergrens van beschikbaarheid of vondstratio onder de waarde van vóór de update (met marge), of komt er `parse_error` boven de drempel, dan wordt de vorige versie weer `actief`; audit `definition.rollback` |
 | **Cadans** | dagelijkse taak met idempotentiesleutel per dag; nooit tijdens een open noodrem; pauze respecteren |
@@ -598,7 +605,7 @@ verplichting en worden apart getoond.
 
 Regels:
 
-1. **Gratis eerst.** Het profiel Zuinig vraagt eerst gratis bronnen; een betaalde bron wordt alleen bevraagd als de
+1. **Gratis eerst.** Het profiel Laagste kosten (`laagste_kosten`) vraagt eerst gratis bronnen; een betaalde bron wordt alleen bevraagd als de
    gratis ronde niets bruikbaars gaf (bruikbaar = door de kwaliteitspoort).
 2. **Meerwaarde meten, niet aannemen.** Per betaalde indexer: unieke bruikbare vondsten in het venster, kosten per
    unieke vondst, en de onzekerheid (interval). Geen meting → geen uitspraak.

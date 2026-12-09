@@ -11,7 +11,7 @@ import pytest
 from defusedxml import ElementTree as DET
 from fastapi.testclient import TestClient
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "mocks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "apps" / "mocks"))
 
 from msomocks import indexer_farm as farm
 

@@ -77,6 +77,7 @@ class SearchResult:
     offset: int = 0
     limit: int = 50
     trace: list[str] = field(default_factory=list)
+    engine: dict[str, Any] | None = None  # uitslag van de zoekorchestrator (profiel, ronden, zoekbudget)
 
 
 class SourceError(Exception):

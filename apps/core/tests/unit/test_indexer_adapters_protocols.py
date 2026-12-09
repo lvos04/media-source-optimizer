@@ -99,7 +99,7 @@ def test_register_kent_elke_adapter_en_weigert_een_onbekende() -> None:
 
 
 def test_aanmelden_in_het_gedeelde_register_is_een_bewuste_stap(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert not set(A.REGISTRY) & set(C.ADAPTERS)  # importeren alleen verandert de gezondheidsroute van S1 niet
+    assert set(A.REGISTRY) | {"definition"} <= set(C.ADAPTERS)  # golf 2: aangemeld bij het laden van het pakket
     monkeypatch.setattr(C, "ADAPTERS", {})
     monkeypatch.setattr(A, "ADAPTERS", C.ADAPTERS)
     monkeypatch.setattr(health, "ADAPTERS", C.ADAPTERS)

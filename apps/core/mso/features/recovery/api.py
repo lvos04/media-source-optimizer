@@ -12,7 +12,7 @@ from mso.audit import audit
 from mso.auth import Principal, require
 from mso.db import get_db, jsonb
 from mso.domain import categories
-from mso.features.recovery import actions, baseline, blacklist, candidates, fallback
+from mso.features.recovery import actions, baseline, blacklist, candidates, fallback, result
 from mso.features.recovery import tasks as _tasks  # noqa: F401  (registers job + schedule)
 
 router = APIRouter(prefix="/api/v1/recovery", tags=["recovery"])
@@ -293,13 +293,14 @@ def post_candidates(
     media_ref: str, body: CandidateBody | None = None, p: Principal = Depends(require("operator"))
 ) -> dict[str, Any]:
     res = candidates.find_candidates(media_ref, extra=_extra(body.extra if body else None), actor=p.actor)
-    audit(
+    audit_id = audit(
         p.actor,
         "recovery.candidates",
         f"Fallback-kandidaten gezocht: {res['counts']['accepted']} geschikt",
         target=media_ref,
         detail=res["counts"],
     )
+    res["recovery_result"] = result.build(res, audit_id).as_dict()
     return res
 
 

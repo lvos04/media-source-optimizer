@@ -330,5 +330,7 @@ def test_bestaande_rij_wordt_een_context_met_bestaand_adresbeleid(monkeypatch: p
                                                                  "http://spotweb.lan:8085")
     assert ctx.limits == RateSpec(per_minute=12, daily_quota=100)
     assert health.context_for({**row, "kind": "newznab"}).source_id == "direct:mijn-spotweb"
+    monkeypatch.setattr(C, "ADAPTERS", {})
+    monkeypatch.setattr(health, "ADAPTERS", C.ADAPTERS)  # zonder adapter: de kale bereikbaarheidsproef
     monkeypatch.setattr(health, "probe", lambda ctx: C.HealthResult("ok", "proef"))
     assert health.check_row(row) == ("probe", C.HealthResult("ok", "proef"))

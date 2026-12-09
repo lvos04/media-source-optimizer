@@ -583,8 +583,24 @@ def find_candidates(
     mod = _search_module()
     query = _make_query(mod, t)
     trace: list[str] = []
+
+    def suitable(r: NormalizedRelease) -> bool:
+        """Het oordeel van de vrager voor de zoekorchestrator: bepaalt alleen of die verder zoekt. De eisen zijn
+        dezelfde als hieronder (nooit versoepeld); de zwarte lijst telt pas bij de echte beoordeling."""
+        try:
+            if not r.parsed or (r.parsed.confidence == 0 and r.parsed.resolution is None and not r.parsed.episodes):
+                r.parsed = parse_title(r.title)
+            return bool(evaluate(r, b, blacklisted=False)["passed"])
+        except Exception:
+            return False
+
+    kw: dict[str, Any] = {"trace": trace, "actor": actor, "media_ref": media_ref, "suitable": suitable}
     try:
-        result = mod.search(query, trace=trace, actor=actor)
+        known = set(inspect.signature(mod.search).parameters)
+    except (TypeError, ValueError):
+        known = {"trace", "actor"}
+    try:
+        result = mod.search(query, **{k: v for k, v in kw.items() if k in known})
     except TypeError:
         result = mod.search(query)
     items: list[NormalizedRelease] = list(getattr(result, "items", []) or [])
@@ -638,7 +654,11 @@ def find_candidates(
         "media_ref": media_ref,
         "target": asdict(t) | {"mg": None},
         "requirements": reqv,
-        "search": {"trace_id": getattr(result, "trace_id", None), "sources": sources},
+        "search": {
+            "trace_id": getattr(result, "trace_id", None),
+            "sources": sources,
+            "engine": getattr(result, "engine", None),  # uitslag van de zoekorchestrator, indien gebruikt
+        },
         "accepted": accepted,
         "rejected": rejected,
         "counts": {

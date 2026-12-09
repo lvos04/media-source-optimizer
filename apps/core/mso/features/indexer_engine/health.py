@@ -1,5 +1,6 @@
 """Gezondheidscontrole per indexer (architectuur §4.1 Health): een lichte proef zonder bijwerking, met de
-uitslag in de vaste foutklassen. Het inplannen als taak (elke 15 minuten, gespreid) is aansluitwerk van golf 2."""
+uitslag in de vaste foutklassen. ``bind`` is de ene plek waar een rij uit ``direct_indexers`` een adapter en een
+context krijgt; de zoekdienst gebruikt dezelfde binding."""
 
 from __future__ import annotations
 
@@ -44,17 +45,34 @@ def probe(ctx: AdapterContext, clock: Callable[[], float] = time.monotonic) -> H
 
 
 def context_for(row: dict[str, Any]) -> AdapterContext:
-    """Context voor een bestaande rij uit ``direct_indexers``. Die adressen zijn door een beheerder ingevoerd
-    en vallen daarom onder het bestaande adresbeleid (LAN toegestaan), gelijk aan klasse K7."""
+    """Context voor een rij uit ``direct_indexers``. Een rij zonder toegangsklasse is door een beheerder ingevoerd
+    en valt onder het bestaande adresbeleid (LAN toegestaan), gelijk aan klasse K7."""
     source = f"{'spotweb' if row['kind'] == 'spotweb' else 'direct'}:{row['slug']}"
-    return AdapterContext(source, IndexerConfig(row["slug"], row["url"].rstrip("/")), access_class="K7",
+    options = {k: row[k] for k in ("api_path", "definition_id") if row.get(k)}
+    return AdapterContext(source, IndexerConfig(row["slug"], row["url"].rstrip("/"), options),
+                          access_class=row.get("access_class") or "K7",
                           limits=RateSpec(per_minute=row["rate_per_min"], daily_quota=row["daily_quota"]))
+
+
+def bind(row: dict[str, Any]) -> tuple[Adapter | None, AdapterContext]:
+    """``(adapter of None, context)``. De adapter volgt uit de kolom ``adapter`` en anders uit de bestaande soort
+    in ``kind``; ``None`` = geen aangemelde adapter of een adapter die zo niet in te richten is."""
+    ctx = context_for(row)
+    cls = ADAPTERS.get(row.get("adapter") or row["kind"])
+    if cls is None:
+        return None, ctx
+    try:
+        try:
+            return cls(access_class=ctx.access_class, private=row.get("private")), ctx  # type: ignore[call-arg]
+        except TypeError:  # adapter zonder die inrichting (bijv. ``definition``)
+            return cls(), ctx
+    except ValueError:
+        return None, ctx
 
 
 def check_row(row: dict[str, Any]) -> tuple[str, HealthResult]:
     """Geeft ``(adapternaam of "probe", uitslag)``."""
-    ctx = context_for(row)
-    cls = ADAPTERS.get(row["kind"])
-    if cls is None:
+    adapter, ctx = bind(row)
+    if adapter is None:
         return "probe", probe(ctx)
-    return cls.name, check(cls(), ctx)
+    return adapter.name, check(adapter, ctx)

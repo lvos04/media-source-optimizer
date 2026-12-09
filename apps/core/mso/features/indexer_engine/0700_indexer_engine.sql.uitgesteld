@@ -1,0 +1,36 @@
+-- UITGESTELD (spoor S1, onderdeel S1-5): deze migratie is NIET actief en is nooit gedraaid.
+-- Reden: bestaande tests buiten spoor S1 leggen de migratielijst hard vast op 613 (o.a. test_connector_api,
+-- test_machine_keys, test_machine_key_sessions, test_foundation). Activeren hoort bij één schrijver in golf 2:
+-- verplaats dit bestand naar apps/core/mso/migrations/0700_indexer_engine.sql en werk die tests in dezelfde
+-- wijziging bij. Alleen toevoegend; bestaande rijen blijven werken.
+
+-- migrate:up
+ALTER TABLE direct_indexers
+    ADD COLUMN adapter       text,   -- leeg = de bestaande soort in kind (bestaande INSERTs blijven werken)
+    ADD COLUMN definition_id text,
+    ADD COLUMN access_class  text NOT NULL DEFAULT 'K7'
+        CHECK (access_class IN ('K1','K2','K3','K4','K5','K6','K7','K8')),
+    ADD COLUMN lifecycle     text NOT NULL DEFAULT 'actief'
+        CHECK (lifecycle IN ('ontdekt','wacht_op_jou','proef','actief','quarantaine','uit')),
+    ADD COLUMN auth_kind     text NOT NULL DEFAULT 'api_key'
+        CHECK (auth_kind IN ('none','api_key','header','cookie_door_gebruiker','login_formulier')),
+    ADD COLUMN origin        text NOT NULL DEFAULT 'handmatig'
+        CHECK (origin IN ('handmatig','ontdekking','migratie')),
+    ADD COLUMN trial_until   timestamptz;
+-- Bestaande rijen zijn door een beheerder ingevoerd: eigen beheer (K7), levenscyclus actief.
+
+CREATE TABLE indexer_breakers (
+    source_id   text PRIMARY KEY,
+    state       text NOT NULL DEFAULT 'closed' CHECK (state IN ('closed','open','half_open')),
+    failures    integer NOT NULL DEFAULT 0 CHECK (failures >= 0),
+    opens       integer NOT NULL DEFAULT 0 CHECK (opens >= 0),
+    open_until  timestamptz,
+    last_reason text NOT NULL DEFAULT '',
+    updated_at  timestamptz NOT NULL DEFAULT now()
+);
+
+-- migrate:down
+DROP TABLE indexer_breakers;
+ALTER TABLE direct_indexers
+    DROP COLUMN trial_until, DROP COLUMN origin, DROP COLUMN auth_kind, DROP COLUMN lifecycle,
+    DROP COLUMN access_class, DROP COLUMN definition_id, DROP COLUMN adapter;

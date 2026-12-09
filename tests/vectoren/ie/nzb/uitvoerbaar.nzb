@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE nzb PUBLIC "-//newzBin//DTD NZB 1.1//EN" "http://www.newzbin.com/DTD/nzb/nzb-1.1.dtd">
+<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><head><meta type="title">Mock.Film.2024.1080p.WEB-DL-MOCK</meta></head><file poster="mock@example.invalid" date="1700000000" subject="[1/2] - &quot;Mock.Film.2024.mkv.exe&quot; yEnc (1/1)"><groups><group>alt.binaries.test</group></groups><segments><segment bytes="1000" number="1">mock-exe.0@mock.invalid</segment></segments></file><file poster="mock@example.invalid" date="1700000000" subject="[2/2] - &quot;leesmij.scr&quot; yEnc (1/1)"><groups><group>alt.binaries.test</group></groups><segments><segment bytes="1000" number="1">mock-exe.1@mock.invalid</segment></segments></file></nzb>

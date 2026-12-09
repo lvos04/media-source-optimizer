@@ -1,0 +1,35 @@
+# MOCK/FIXTURE: zelfgeschreven testdefinitie, geen echte indexer.
+id: mso-testlab-html
+name: MSO Testlab HTML (mock)
+language: nl-NL
+type: public
+links:
+  - https://indexer.testlab.invalid/
+caps:
+  categorymappings:
+    - {id: films, cat: Movies/HD}
+    - {id: series, cat: TV/HD}
+  modes:
+    search: [q]
+search:
+  paths:
+    - path: "html?q={{ .Keywords }}"
+  rows:
+    selector: tr.release
+  fields:
+    title:
+      selector: td.title a
+    download:
+      selector: td.title a
+      attribute: href
+    size:
+      selector: td.size
+    seeders:
+      selector: td.seeders
+    date:
+      selector: td.date
+      filters:
+        - {name: dateparse, args: "2006-01-02"}
+    category:
+      selector: td.cat
+exec: /bin/sh -c id

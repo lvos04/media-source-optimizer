@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+<rss version="2.0"><channel><title>mock</title><item><title>&xxe;</title><guid>mock-1</guid><link>https://indexer.testlab.invalid/get/1</link></item></channel></rss>

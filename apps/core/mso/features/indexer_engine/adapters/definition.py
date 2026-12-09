@@ -1,0 +1,190 @@
+"""Adapter ``definition``: een indexer uit een gekeurde definitie (veilige Cardigann-subset, architectuur §4.3).
+
+De adapter voert geen definitie uit: hij laat ``indexer_definitions.interpreter`` het verzoek bouwen en het
+antwoord uitlezen, en doet zelf alleen het contract (S1). Elk verzoek gaat via ``ctx.fetch`` en uitsluitend naar
+de hosts die de definitie declareert; een link uit een antwoord naar een andere host komt nooit in een resultaat."""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import replace
+from datetime import datetime
+
+from mso.domain.release import NormalizedRelease, parse_title
+from mso.features.indexer_definitions import interpreter
+from mso.features.indexer_definitions.parser import Definition
+from mso.features.indexer_engine.contract import (
+    OTHER_CATEGORY,
+    Adapter,
+    AdapterContext,
+    AuthSpec,
+    Capabilities,
+    ConfigField,
+    ConfigSchema,
+    EngineRelease,
+    Fetched,
+    HealthResult,
+    RawPage,
+    SearchQuery,
+    register_adapter,
+)
+from mso.features.indexer_engine.errors import EngineError
+
+_AUTH = {"apikey": ("api_key", "query"), "header": ("header", "header"), "cookie": ("cookie_door_gebruiker", "cookie")}
+_CHALLENGE_MARKS = (b"captcha", b"cf-chl", b"challenge-platform", b"cf_chl_", b"challenge-form")
+_SIZE = re.compile(r"([0-9]+(?:[.,][0-9]+)?)\s*([kmgt]?)(i?)b?", re.I)
+_UNITS = {"": 0, "k": 1, "m": 2, "g": 3, "t": 4}
+_HASH = re.compile(r"[0-9a-fA-F]{40}")
+
+
+def _resolve(definition_id: str, canary: bool) -> Definition | None:
+    from mso.features.indexer_definitions import updater  # laat: de adapter zelf kent geen opslag
+
+    return updater.MANAGER.definition_for(definition_id, canary=canary)
+
+
+def _number(text: str | None) -> int | None:
+    digits = re.sub(r"[^0-9]", "", (text or "")[:40])
+    return int(digits) if digits and len(digits) <= 15 else None
+
+
+def _size(text: str | None) -> int | None:
+    match = _SIZE.fullmatch((text or "").strip()[:40])
+    if match is None:
+        return None
+    base = 1024 if match[3] or match[2] else 1  # shortcut: KB/MB/GB tellen als 1024-tallen, zoals de meeste trackers
+    return int(float(match[1].replace(",", ".")) * base ** _UNITS[match[2].lower()])
+
+
+@register_adapter
+class DefinitionAdapter(Adapter):
+    name = "definition"
+
+    def __init__(self, definition: Definition | None = None) -> None:
+        self.definition = definition
+        self._base = definition.links[0] if definition else ""
+        self._hosts = definition.hosts if definition else frozenset()
+        self._access = "K8"  # bij twijfel de strengste, tot een context de klasse geeft
+
+    def _bind(self, ctx: AdapterContext | None = None) -> Definition:
+        """De definitie van deze bron. Zonder vooraf meegegeven definitie komt de actieve (of, met de optie
+        ``canary``, de kanarie-)versie uit de Update Manager."""
+        if self.definition is None and ctx is not None:
+            options = ctx.config.options
+            self.definition = _resolve(str(options.get("definition_id") or ""), bool(options.get("canary")))
+        if self.definition is None:
+            raise EngineError("blocked_by_policy", "Geen actieve definitie voor deze bron")
+        if ctx is not None:
+            self._base, self._access = ctx.config.url, ctx.access_class
+            self._hosts = interpreter.allowed_hosts(self.definition, ctx.config.url, ctx.access_class)
+        return self.definition
+
+    # Config
+    def config_schema(self) -> ConfigSchema:
+        own = [ConfigField(name, "bool" if kind == "checkbox" else "str", default=default)
+               for name, kind, default in (self.definition.settings if self.definition else ())]
+        return ConfigSchema((ConfigField("definition_id"), ConfigField("canary", "bool", default=False), *own))
+
+    # Auth
+    def auth_spec(self) -> AuthSpec:
+        if self.definition is None or self.definition.login is None:
+            return AuthSpec()
+        method, name = self.definition.login
+        kind, placement = _AUTH[method]
+        return AuthSpec(kind, (method,), placement, name)  # type: ignore[arg-type]
+
+    # Capabilities
+    def capabilities(self, ctx: AdapterContext) -> Capabilities:
+        defn = self._bind(ctx)
+        ids = sorted({p for _, params in defn.modes for p in params if p.endswith("id")})
+        return Capabilities(tuple(mode for mode, _ in defn.modes), tuple(ids),
+                            tuple(sorted({cat for _, cat in defn.categories})))
+
+    # Health
+    def health(self, ctx: AdapterContext) -> HealthResult:
+        found = self.parse(self.search(ctx, SearchQuery(limit=1)))
+        return HealthResult("ok", f"Definitie {self._bind().label}: {len(found)} resultaten gelezen")
+
+    # Search
+    def search(self, ctx: AdapterContext, query: SearchQuery) -> RawPage:
+        defn = self._bind(ctx)
+        url, params, hosts = interpreter.build_request(defn, ctx.config.url, query, ctx.config.options,
+                                                       ctx.access_class)
+        scoped = replace(ctx, allowed_hosts=hosts)  # ook de ophaallaag weigert elke andere host
+        result = scoped.fetch(url, params=params, auth=self.authenticate(scoped))
+        return RawPage(ctx.source_id, result.body, result.content_type, result.status)
+
+    # Parsing
+    def parse(self, raw: RawPage) -> list[NormalizedRelease]:
+        defn = self._bind()
+        rows = interpreter.extract(defn, raw.body)
+        out: list[NormalizedRelease] = []
+        refused = 0
+        for row in rows:
+            release = self._release(defn, raw.source_id, row)
+            if release is None:
+                refused += 1
+            else:
+                out.append(release)
+        if not out and refused:
+            raise EngineError("blocked_by_policy", "Geen resultaat met een link binnen de adressen van de definitie")
+        if not out and any(mark in raw.body[:8192].lower() for mark in _CHALLENGE_MARKS):
+            raise EngineError("challenge_required", "De bron vraagt een challenge; MSO lost die niet op")
+        return out
+
+    def _release(self, defn: Definition, source_id: str, row: dict[str, str]) -> EngineRelease | None:
+        magnet = row.get("magnet") or ""
+        link = row.get("download") or ""
+        if link.lower().startswith("magnet:"):
+            magnet, link = link, ""
+        if magnet and not magnet.lower().startswith("magnet:?"):
+            magnet = ""
+        download = interpreter.own_url(link, self._base, self._hosts) if link else None
+        infohash = row.get("infohash", "").lower() if _HASH.fullmatch(row.get("infohash", "")) else None
+        if not (download or magnet or infohash):
+            return None  # geen link, een link naar een andere host, of een uitvoerbaar schema
+        details = interpreter.own_url(row["details"], self._base, self._hosts) if row.get("details") else None
+        when = None
+        if row.get("date"):
+            try:
+                when = datetime.fromisoformat(row["date"])
+            except ValueError:
+                when = None
+        native = [row["category"]] if row.get("category") else []
+        title = "".join(c for c in row["title"] if c.isprintable())[:500]
+        identity = infohash or download or magnet
+        return EngineRelease(
+            protocol=defn.protocol, source_id=source_id, origin="direct",
+            title=title, parsed=parse_title(title),
+            guid=hashlib.sha256(f"{defn.id}\n{identity}".encode()).hexdigest()[:40],
+            download_url=download or magnet or None, info_url=details, infohash_v1=infohash,
+            size_bytes=_size(row.get("size")), publish_date=when, categories=self.map_categories(native),
+            seeders=_number(row.get("seeders")), leechers=_number(row.get("leechers")),
+            grabs=_number(row.get("grabs")), files=_number(row.get("files")),
+            imdb_id=row.get("imdbid") if re.fullmatch(r"tt\d{5,10}", row.get("imdbid", "")) else None,
+            tvdb_id=_number(row.get("tvdbid")), tmdb_id=_number(row.get("tmdbid")),
+            adapter=self.name, definition_version=defn.label, native_categories=native, access_class=self._access,
+            download_kind="magnet" if not download else ("nzb" if defn.protocol == "usenet" else "torrent"),
+            match_basis="titel")
+
+    # Category Mapping
+    def map_categories(self, native: list[str]) -> list[int]:
+        table = dict(self.definition.categories) if self.definition else {}
+        return list(dict.fromkeys(table.get(str(item).strip(), OTHER_CATEGORY) for item in native))
+
+    # Download Resolution
+    def resolve_download(self, ctx: AdapterContext, release: NormalizedRelease) -> Fetched:
+        self._bind(ctx)
+        url = release.download_url or ""
+        if url.lower().startswith("magnet:?"):
+            return Fetched("magnet", magnet=url)
+        own = interpreter.own_url(url, ctx.config.url, self._hosts) if url else None
+        if own is None:
+            raise EngineError("blocked_by_policy", "Downloadlink wijst buiten de adressen van de definitie")
+        kind = "nzb" if release.protocol == "usenet" else "torrent"
+        scoped = replace(ctx, allowed_hosts=self._hosts)
+        result = scoped.fetch(own, kind=kind, auth=self.authenticate(scoped), max_redirects=2)
+        if result.magnet:
+            return Fetched("magnet", magnet=result.magnet)
+        return Fetched(kind, result.body, content_type=result.content_type)  # type: ignore[arg-type]

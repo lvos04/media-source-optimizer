@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Mapping
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from copy import deepcopy
@@ -32,6 +32,14 @@ from mso.features.search_orchestrator.models import Indexer, Outcome, SearchRequ
 from mso.features.search_orchestrator.planner import Planned
 
 MAX_PER_SOURCE = 500  # resultaten per bron die worden verwerkt; de rest telt niet mee
+
+
+def _host(p: Planned) -> str:
+    """Host uit ``Indexer.upstream`` (``host:poort/pad``); leeg = onbekend, dan beslist alleen de limiter.
+
+    shortcut: een IPv6-adres levert hier geen host op en valt terug op de limiter, tot ``Indexer`` zijn host draagt.
+    """
+    return p.indexer.upstream.split(":", 1)[0]
 
 
 class _Run:
@@ -94,7 +102,10 @@ class Orchestrator:
         suitable = args[3]
         if profile.cache_ttl_s <= 0 or suitable is not None:  # een eigen oordeel hoort bij één vrager
             return self._execute(profile, req, *args)
-        key = "|".join((profile.key, str(req.origin == "feed"), ",".join(sorted(req.visited)), req.fingerprint()))
+        # de inrichting hoort bij de sleutel: een uitgezette of gewijzigde indexer levert nooit een oud antwoord
+        setup = ",".join(sorted(f"{i.source_id}:{int(i.enabled)}:{i.upstream}:{'+'.join(i.scopes)}" for i in args[0]))
+        key = "|".join((profile.key, str(req.origin == "feed"), ",".join(sorted(req.visited)), req.fingerprint(),
+                        setup))
         deadline, leading = self._clock() + profile.time_budget_s, False
         while not leading:
             hit = self.cache.get(key)
@@ -169,10 +180,16 @@ class Orchestrator:
             if now >= run.deadline or run.enough(profile.stop_after):
                 break
             while pending and len(running) < profile.fanout and run.requests < profile.max_requests:
+                # de limiter van S1 weigert een verzoek boven de grens per host meteen: zo'n bron wacht hier op een
+                # vrije plek bij zijn host in plaats van 'backoff' te krijgen (meer indexers achter één adres)
+                busy = Counter(_host(q) for q, _, _ in running.values())
+                p = next((q for q in pending if not _host(q) or busy[_host(q)] < q.indexer.limits.per_host), None)
+                if p is None:
+                    break
                 if not self.limit.acquire(0.0 if running else min(0.25, run.deadline - now)):
                     run.starved = True
                     break
-                p = pending.popleft()
+                pending.remove(p)
                 run.requests += 1
                 started = self._clock()
                 due = started + min(profile.source_timeout_s, p.indexer.timeout_s or profile.source_timeout_s)

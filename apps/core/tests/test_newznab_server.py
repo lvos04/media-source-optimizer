@@ -21,6 +21,8 @@ NS = {
     "atom": "http://www.w3.org/2005/Atom",
 }
 
+pytestmark = pytest.mark.usefixtures("search_path")  # elke proef op de eigen engine én op de directe client
+
 
 @pytest.fixture()
 def setup(admin: Any, serve: Any) -> dict[str, Any]:
@@ -157,7 +159,7 @@ def test_category_matrix_over_newznab(
             assert "5070" in a["category"]
 
 
-def test_rss_shape_links_and_no_upstream_secret(client: Any, setup: dict[str, Any]) -> None:
+def test_rss_shape_links_and_no_upstream_secret(client: Any, setup: dict[str, Any], search_path: str) -> None:
     r = client.get(
         "/newznab/api",
         params={
@@ -186,9 +188,15 @@ def test_rss_shape_links_and_no_upstream_secret(client: Any, setup: dict[str, An
     assert a["tvdbid"] == ["280619"] and a["season"] == ["2"] and a["episode"] == ["5"]
     assert a["imdb"] == ["3230854"] and "usenetdate" in a and "grabs" in a and int(a["size"][0]) > 0
     assert it.find("guid").text.startswith("guid:")  # stable identity, not the upstream link
-    # upstream asked with tvsearch params, MSO trace header present
+    # upstream asked with tvsearch params
     up = setup["nz"].state.calls[-1]
-    assert up["params"]["t"] == "tvsearch" and up["params"]["season"] == "2" and up["trace"]
+    assert up["params"]["t"] == "tvsearch" and up["params"]["season"] == "2"
+    if search_path == "engine":
+        # de engine stuurt X-MSO-Trace nooit naar een vreemde indexer (INDEXER_ENGINE_ARCHITECTURE.md); de kring
+        # bewaken de kringregels en de bron-graaf (tests/test_search_origin.py, test_search_orchestrator_chain.py)
+        assert up["trace"] is None
+    else:
+        assert up["trace"]  # directe client: MSO trace header present
 
 
 def test_pagination_offset_total(client: Any, setup: dict[str, Any]) -> None:
@@ -298,7 +306,9 @@ def test_private_magnets_not_persisted_and_magnet_only_redirect(
     # a magnet-only (public) result is handed out as a redirect by t=get
     token = rows[0]["token"]
     magnet = "magnet:?xt=urn:btih:" + "a" * 40 + "&dn=x"
-    db.execute("UPDATE release_cache SET download_url=NULL, magnet=%s WHERE token=%s", (magnet, token))
+    # met dezelfde identiteit in het resultaat: de engine weigert een magnet die afwijkt van wat is aangekondigd
+    db.execute("UPDATE release_cache SET download_url=NULL, magnet=%s, "
+               "data=jsonb_set(data, '{infohash_v1}', to_jsonb(%s::text)) WHERE token=%s", (magnet, "a" * 40, token))
     r = client.get("/torznab/api", params={"t": "get", "id": token, "apikey": setup["key"]}, follow_redirects=False)
     assert r.status_code == 302 and r.headers["location"] == magnet
 

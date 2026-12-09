@@ -24,6 +24,7 @@ class SearchRequest:
     year: int | None = None
     season: int | None = None
     episode: int | None = None
+    absolute_episode: int | None = None       # anime zonder seizoen: als aflevering naar de bron, niet de koppeling in
     media_category: str | None = None         # movies | tv | movies-anime | tv-anime
     categories: tuple[int, ...] = ()
     protocols: frozenset[str] | None = None   # None = beide
@@ -49,7 +50,7 @@ class SearchRequest:
         parts = [self.kind, "/".join(sorted(t.strip().lower() for t in self.titles)), self.year, self.season,
                  self.episode, self.media_category, sorted(self.categories), sorted(self.protocols or ()),
                  (self.imdb_id or "").lower(), self.tmdb_id, self.tvdb_id, self.anidb_id, self.tvmaze_id, self.limit,
-                 self.allow_cross_protocol]
+                 self.allow_cross_protocol, self.absolute_episode]
         return "|".join("" if p is None else str(p) for p in parts)
 
 

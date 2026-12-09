@@ -64,7 +64,8 @@ from mso.settings_registry import refresh_api_rate_limit
 
 LOGGER = logging.getLogger(__name__)
 
-# data MSO fetches again by itself (checked against the migrations: 0100, 0200, 0300, 0400)
+# data MSO fetches again by itself (checked against the migrations: 0100, 0200, 0300, 0400; 0700-0770 add none:
+# every indexer, definition, discovery, migration, autopilot and cost table is dumped with its rows)
 REFETCHABLE = ("release_cache", "mg_wanted_cache", "mg_snapshots", "usenet_hi_headers", "torrent_samples",
                "torrent_client_snapshot")
 AUDIT_KEEP_TABLE = "mso_restore_audit_keep"  # temporary, server-side copy of audit_log during a restore

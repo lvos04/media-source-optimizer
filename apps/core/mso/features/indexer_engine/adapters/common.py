@@ -450,6 +450,7 @@ def _refused(exc: releasegate.Refused) -> EngineError:
     out = EngineError("parse_error" if unreadable else "blocked_by_policy",
                       "Het bestand is niet leesbaar" if unreadable else "Beleid weigert deze download")
     out.reasons = exc.reasons  # type: ignore[attr-defined]  # voor de audit; kan bestandsnamen bevatten
+    out.refused = exc  # type: ignore[attr-defined]  # de zoekdienst geeft de weigering zelf door aan de vrager
     return out
 
 

@@ -26,11 +26,11 @@ sr.define(
     "search.native_engine",
     "Eigen indexers via de Native Indexer Engine",
     "bool",
-    False,
+    True,
     category="zoeken",
     help="Aan: alle eigen indexers lopen via de engine en de zoekorchestrator (bronkeuze, zoekbudget, "
     "stroomonderbreker). Uit: alleen indexers met een eigen adapter; Newznab, Torznab en Spotweb blijven op de "
-    "bestaande directe client. Beide werken zonder Prowlarr.",
+    "bestaande directe client. Beide werken zonder Prowlarr. Standaard aan sinds golf 3A-plus.",
 )
 sr.define(
     "search.prowlarr_auto_retry",

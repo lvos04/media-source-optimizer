@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from mso.features.discovery import catalog
+from mso.features.discovery import bundled, catalog
 from mso.features.discovery.classify import ALLOWED_LICENSES, PROVENANCE_FIELDS
 
 PROV = {"source": "eigen/voorbeeld", "version": "1", "retrieved": "2026-12-01", "license": "MIT",
@@ -46,11 +46,26 @@ def test_parse_controleert_sha256_en_schema() -> None:
 
 def test_meegeleverde_catalogus_heeft_alleen_volledige_herkomst() -> None:
     doc = catalog.CatalogFile.model_validate(catalog.BUNDLED)
+    assert doc.entries
     for e in doc.entries:
         prov = e.provenance.model_dump()
         assert all(prov[f] not in (None, "") for f in PROVENANCE_FIELDS), e.id
         assert prov["license"] in ALLOWED_LICENSES, e.id
-        assert not any(p in prov["source"].lower() for p in ("jackett", "prowlarr")), e.id
+        assert not any(p in prov["source"].lower() for p in ("jackett", "prowlarr", "cardigann")), e.id
+
+
+def test_meegeleverde_catalogus_is_eigen_voorbeeldwerk_zonder_k8(db: Any) -> None:
+    """Clean-room: elke regel is een voorbeeld op een gereserveerde naam, met kloppende SHA-256 en zonder K8."""
+    for raw in bundled.ENTRIES:
+        assert raw["provenance"]["sha256"] == bundled.digest(raw), raw["id"]  # een gewijzigde regel valt op
+        assert raw["url"].endswith(".example") and raw["access"]["example"] is True, raw["id"]
+        assert not raw["access"].get("challenge"), raw["id"]
+    uit = catalog.load_bundled()
+    assert uit["loaded"] == len(bundled.ENTRIES) and "K8" not in uit["classes"]
+    assert set(uit["classes"]) == {"K1", "K2", "K3", "K4", "K5", "K6"}
+    assert {e["adapter"] for e in catalog.entries(access_class="K1")} == {"newznab", "torznab", "spotweb", "rss"}
+    text = " ".join(json.dumps(e) for e in bundled.ENTRIES).lower()
+    assert not any(p in text for p in ("jackett", "prowlarr", "cardigann", "captcha"))
 
 
 def test_opslaan_classificeert_en_bewaart_herkomst(db: Any) -> None:

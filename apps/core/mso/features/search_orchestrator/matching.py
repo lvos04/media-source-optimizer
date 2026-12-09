@@ -48,11 +48,12 @@ def tokens(text: str) -> list[str]:
 def query_for(req: SearchRequest, indexer: Indexer) -> tuple[EngineQuery, str] | None:
     """De vraag voor déze bron en de basis van de koppeling, of ``None`` als de bron de vraag niet kan dragen."""
     limit = min(req.limit, 100)
+    episode = req.episode if req.episode is not None or req.season is not None else req.absolute_episode
     ids = {field: getattr(req, field) for cap, field in ID_PARAMS.items()
            if cap in indexer.id_params and getattr(req, field)}
     if ids and req.kind != "search" and req.kind in indexer.search_modes:
         return EngineQuery(kind=req.kind, categories=req.categories, season=req.season,  # type: ignore[arg-type]
-                           episode=req.episode, limit=limit, **ids), "id"
+                           episode=episode, limit=limit, **ids), "id"
     if not req.titles:
         return None
     q, basis = req.titles[0], "titel"
@@ -60,7 +61,7 @@ def query_for(req: SearchRequest, indexer: Indexer) -> tuple[EngineQuery, str] |
         q, basis = f"{q} {req.year}", "titel_jaar"
     if req.kind in indexer.search_modes:
         return EngineQuery(kind=req.kind, q=q, categories=req.categories, season=req.season,  # type: ignore[arg-type]
-                           episode=req.episode, limit=limit), basis
+                           episode=episode, limit=limit), basis
     if "search" not in indexer.search_modes:
         return None
     if req.season is not None:

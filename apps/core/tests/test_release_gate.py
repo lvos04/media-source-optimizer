@@ -392,7 +392,7 @@ FAKE_FIXTURES = [
 
 
 @pytest.fixture()
-def torznab(admin: Any, serve: Any) -> Any:
+def torznab(admin: Any, serve: Any, search_path: str) -> Any:  # op de eigen engine én op de directe client
     tz = mock_nz.create_app(apikey=TZ_KEY, protocol="torrent")
     tz.state.fixtures.extend(dict(f) for f in FAKE_FIXTURES)
     add_direct(admin, serve(tz), kind="torznab", key=TZ_KEY, label="Torznab mix")
@@ -468,7 +468,8 @@ def test_search_send_gate_over_http(viewer: Any, operator: Any, torznab: Any, qb
     assert [t["name"] for t in qbit.torrents.values()] == ["Criminal.Minds.S19E06.1080p.WEB.h264-NTb"]
 
 
-def test_search_send_nzb_with_program_is_refused(admin: Any, viewer: Any, operator: Any, serve: Any, db: Any) -> None:
+def test_search_send_nzb_with_program_is_refused(admin: Any, viewer: Any, operator: Any, serve: Any, db: Any,
+                                                 search_path: str) -> None:
     from msomocks import sabnzbd as sabmock
 
     nz = mock_nz.create_app(apikey=NZ_KEY)

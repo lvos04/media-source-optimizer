@@ -109,10 +109,36 @@ def _truncate() -> None:
 
 @pytest.fixture()
 def app(runtime: Any) -> Iterator[Any]:
+    from mso.features.indexer_engine.breaker import BREAKERS
+    from mso.features.indexer_engine.ratelimit import LIMITER
+    from mso.features.search import native
+    from mso.features.search_orchestrator import sources as orchestrator_sources
+    from mso.features.search_orchestrator.service import ORCHESTRATOR
     from mso.security import limiter
     _truncate()
     limiter.reset()
+    # procesbrede toestand van de eigen engine (zoekcache, stroomonderbrekers, limieten, scores) hoort bij één test
+    ORCHESTRATOR.cache.clear()
+    BREAKERS.clear()
+    LIMITER.reset()
+    orchestrator_sources.reset()
+    native._LEARNED.clear()
     yield runtime
+
+
+@pytest.fixture()
+def direct_client(app: Any) -> None:
+    """De bestaande directe client voor eigen indexers (``search.native_engine`` uit; standaard staat hij aan)."""
+    from mso import settings_registry as sr
+    sr.put({"search.native_engine": False}, "test")
+
+
+@pytest.fixture(params=["engine", "direct"])
+def search_path(request: pytest.FixtureRequest, app: Any) -> str:
+    """Beide zoekpaden voor eigen indexers: de eigen engine (standaard) en de bestaande directe client."""
+    if request.param == "direct":
+        request.getfixturevalue("direct_client")
+    return str(request.param)
 
 
 @pytest.fixture()

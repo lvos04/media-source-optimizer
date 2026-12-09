@@ -75,6 +75,17 @@ def naar_actief(db: Any, *regels: dict[str, Any]) -> None:
 
 
 # ------------------------------------------------------------------ het automatische pad voor gratis bronnen
+def test_meegeleverde_voorbeelden_worden_getoond_maar_nooit_beproefd(db: Any, sab: None, manage_mode: None) -> None:
+    """Verse installatie: de catalogus is niet leeg, maar een voorbeeldadres krijgt geen proef, vraag of verzoek."""
+    gevraagd: list[str] = []
+    uit = ronde(probe=lambda e: gevraagd.append(e["id"]) or goed(e))
+    assert uit["steps"]["1_geladen"] == uit["entries"] == len(catalog.BUNDLED["entries"]) > 0
+    assert uit["steps"]["5_voorbeeld"] == uit["entries"] and not gevraagd
+    assert {e["lifecycle"] for e in catalog.entries()} == {"ontdekt"}
+    assert all(e["reason"].startswith("voorbeeldregel") for e in catalog.entries())
+    assert not registry.list_rows() and inbox.waiting()["count"] == 0
+
+
 def test_open_bron_wordt_zelf_beproefd_en_geactiveerd(db: Any, sab: None, manage_mode: None) -> None:
     laad(regel())
     uit = ronde()

@@ -12,6 +12,8 @@ from collections.abc import Callable
 from typing import Any
 
 from mso import settings_registry as sr
+from mso.domain import categories as C
+from mso.domain import releasegate
 from mso.domain.release import NormalizedRelease
 from mso.features.costs.imports import is_free_source
 from mso.features.indexer_engine import health
@@ -59,18 +61,46 @@ def _protocol(row: dict[str, Any]) -> str:
 
 def _bound(row: dict[str, Any]) -> tuple[Any, Any, float]:
     adapter, ctx = health.bind(row)
-    timeout = float(row["timeout_s"])
+    timeout = min(float(row["timeout_s"]), float(S.get("search.timeout_s", 15)))  # de instelling begrenst elke bron
     ctx.fetch_options.setdefault("timeouts", Timeouts(connect_s=min(5.0, timeout), first_byte_s=min(15.0, timeout),
                                                       total_s=timeout))
     return adapter, ctx, timeout
 
 
-def indexer(row: dict[str, Any]) -> Indexer:
+def _cats(query: SearchQuery) -> tuple[int, ...]:
+    """De gevraagde Newznab-categorieën, en anders die van de doelgroep (gelijk aan de directe client)."""
+    return tuple(query.newznab_cats or (C.newznab_for(query.media_category) if query.media_category else ()))
+
+
+_LEARNED: dict[tuple[str, str], tuple[tuple[str, ...], tuple[str, ...]]] = {}
+
+
+def _learn_caps(row: dict[str, Any], adapter: Any, ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Zoekvormen en id's van een indexer zonder bewaarde capabilities: zonder dat weet de planner niet welke id's
+    en zoekvormen de bron kent en slaat hij een vraag op alleen een id over. Eén verzoek via de eigen adapter, en
+    alleen bij een vraag met een id of met tvsearch/movie (het telt mee in de limiet van de bron).
+
+    shortcut: onthouden per proces (na een herstart één verzoek per indexer); bewaar het in ``direct_indexers.caps``
+    zodra de gezondheidscontrole van de engine die kolom vult.
+    """
+    key = (row["slug"], row["url"])
+    if key not in _LEARNED and adapter is not None:
+        try:
+            caps = adapter.capabilities(ctx)
+            _LEARNED[key] = (tuple(caps.search_modes), tuple(sorted(caps.id_params)))
+        except Exception:  # onbekend blijft onbekend: de zoekvraag zelf benoemt de fout van de bron
+            return tuple(_MODES.values()), ()
+    return _LEARNED.get(key, (tuple(_MODES.values()), ()))
+
+
+def indexer(row: dict[str, Any], *, learn: bool = False) -> Indexer:
     """Eén rij als bevraagbare bron voor de orchestrator, met de adapter uit ``health.bind``."""
     adapter, ctx, timeout = _bound(row)
     searching = (row.get("caps") or {}).get("searching") or {}
     modes = tuple(m for k, m in _MODES.items() if (searching.get(k) or {}).get("available")) or tuple(_MODES.values())
     ids = tuple(sorted({p for v in searching.values() for p in v.get("params") or [] if p.endswith("id")}))
+    if not searching and learn:
+        modes, ids = _learn_caps(row, adapter, ctx)
     protocol = _protocol(row)
     return Indexer(
         source_id=ctx.source_id, label=row["label"], protocol=protocol,
@@ -83,12 +113,14 @@ def indexer(row: dict[str, Any]) -> Indexer:
 
 
 def request(query: SearchQuery, trace: origin.Trace, *, feed: bool, media_ref: str | None, limit: int) -> SearchRequest:
-    """De vraag van de zoekdienst in de vorm van de orchestrator. Een absoluut afleveringsnummer gaat niet mee als
-    aflevering: de bestaande nummeringscontrole van de zoekdienst beoordeelt dat na het zoeken."""
+    """De vraag van de zoekdienst in de vorm van de orchestrator. Een absoluut afleveringsnummer gaat apart mee: de
+    bron krijgt het als aflevering (zoals de directe client), de koppeling rekent er niet op af en de bestaande
+    nummeringscontrole van de zoekdienst beoordeelt het na het zoeken."""
     me = origin.self_node()
     return SearchRequest(
         kind=query.kind, titles=(query.q,) if query.q else (), season=query.season, episode=query.episode,
-        media_category=query.media_category, categories=tuple(query.newznab_cats or ()),
+        absolute_episode=query.absolute_episode if query.kind == "tvsearch" else None,
+        media_category=query.media_category, categories=_cats(query),
         protocols=frozenset(query.protocols) if query.protocols else None, imdb_id=query.imdb_id,
         tmdb_id=query.tmdb_id, tvdb_id=query.tvdb_id, limit=min(max(limit, 1), 500),
         origin="herstel" if media_ref else "feed" if feed else "ui",
@@ -108,7 +140,9 @@ def search(query: SearchQuery, trace: origin.Trace, rows: list[dict[str, Any]], 
 
     try:
         req = request(query, trace, feed=feed, media_ref=media_ref, limit=limit)
-        indexers = [indexer(row) for row in rows]
+        # alleen bij een id of een eigen zoekvorm moet de planner weten wat de bron kent
+        needs_caps = bool(req.imdb_id or req.tmdb_id or req.tvdb_id) or req.kind != "search"
+        indexers = [indexer(row, learn=needs_caps) for row in rows]
         scores, weights, cfg = sources.load_scores(req.media_category)
         ORCHESTRATOR.max_sources = int(sr.get("orchestrator.max_sources"))
         kw: dict[str, Any] = {"target_check": check, "trial_cfg": cfg, "me": origin.self_node(),
@@ -130,7 +164,7 @@ def listing(row: dict[str, Any], query: SearchQuery, limit: int) -> list[Normali
     if adapter is None:
         raise SourceError("error", f"Geen bruikbare adapter '{row.get('adapter') or row['kind']}' voor deze indexer")
     try:
-        items = adapter.parse(adapter.rss(ctx, list(query.newznab_cats or ()), min(max(limit, 1), 100)))
+        items = adapter.parse(adapter.rss(ctx, list(_cats(query)), min(max(limit, 1), 100)))
     except EngineError as exc:
         if not getattr(exc, "recorded", False):
             ctx.breakers.record(ctx.source_id, exc.status, exc.error.retry_after_s)
@@ -178,7 +212,13 @@ def fetch(cached: dict[str, Any], secret: str | None) -> Fetched:
         infohash_v1=data.get("infohash_v1"), media_category=cached.get("media_category"))
     if cached.get("magnet"):
         release.extra["magnet"] = fill_secret(cached["magnet"], secret)
-    got = adapter.resolve_download(ctx, release)
+    try:
+        got = adapter.resolve_download(ctx, release)
+    except EngineError as exc:
+        refused = getattr(exc, "refused", None)
+        if isinstance(refused, releasegate.Refused):  # de vrager meldt de weigering met reden, als voorheen
+            raise refused from None
+        raise
     registry.count_usage(cached["source_id"], grabs=1)
     if got.kind == "magnet":
         return Fetched(b"", "application/x-bittorrent-magnet", None, final_url=got.magnet)

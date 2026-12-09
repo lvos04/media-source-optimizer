@@ -22,6 +22,8 @@ from slice_a_helpers import (
     set_settings,
 )
 
+pytestmark = pytest.mark.usefixtures("search_path")  # elke proef op de eigen engine én op de directe client
+
 
 @pytest.fixture()
 def indexers(admin: Any, serve: Any) -> dict[str, Any]:
@@ -111,8 +113,10 @@ def test_falls_back_to_search_when_tvsearch_unsupported(admin: Any, viewer: Any,
     ],
 )
 def test_status_distinguishes_failures_from_empty(
-    viewer: Any, indexers: dict[str, Any], fault: str, status: str
+    viewer: Any, indexers: dict[str, Any], fault: str, status: str, search_path: str
 ) -> None:
+    if search_path == "engine" and fault == "error500":
+        status = "unavailable"  # de engine benoemt een HTTP 5xx als eigen foutklasse in plaats van 'error'
     indexers["nz"].state.faults[fault] = "fail" if fault == "auth" else "1"
     res = search(viewer, category="tv", q="Expanse")
     rep = report(res, "direct:nzb-mix")
@@ -143,9 +147,13 @@ def test_observations_written_per_source(viewer: Any, indexers: dict[str, Any], 
     assert {"search.latency_ms", "search.ok", "search.empty", "search.error"} <= metrics
 
 
-def test_dedupe_by_infohash_not_title(admin: Any, viewer: Any, indexers: dict[str, Any]) -> None:
-    add_direct(admin, indexers["tz_url"], kind="torznab", key=TZ_KEY, label="Torznab kopie")
-    add_direct(admin, indexers["nz_url"], label="NZB kopie")
+def test_dedupe_by_infohash_not_title(
+    admin: Any, viewer: Any, serve: Any, indexers: dict[str, Any], search_path: str
+) -> None:
+    # eigen adressen: de orchestrator bevraagt hetzelfde bovenstroomse adres hooguit één keer per zoekvraag
+    add_direct(admin, serve(mock_nz.create_app(apikey=TZ_KEY, protocol="torrent")), kind="torznab", key=TZ_KEY,
+               label="Torznab kopie")
+    add_direct(admin, serve(mock_nz.create_app(apikey=NZ_KEY)), label="NZB kopie")
     res = search(viewer, q="Expanse", category="tv")
     torrents = [i for i in res["items"] if i["protocol"] == "torrent"]
     assert len({i["release_key"] for i in torrents}) == len(torrents)
@@ -154,8 +162,14 @@ def test_dedupe_by_infohash_not_title(admin: Any, viewer: Any, indexers: dict[st
         for i in torrents
     )
     usenet = [i for i in res["items"] if i["protocol"] == "usenet"]
-    # same title from two different NZB indexers is NOT merged (no title-only dedupe)
-    assert len(usenet) == 2 * len({i["title"] for i in usenet})
+    if search_path == "engine":
+        # de orchestrator voegt als laatste samen op titel + exacte grootte en onthoudt de andere bron; nooit op
+        # titel alleen (tests/unit/test_search_orchestrator_matching.py)
+        assert len(usenet) == len({i["title"] for i in usenet})
+        assert all(set(i["also_from"]) | {i["source_id"]} == {"direct:nzb-mix", "direct:nzb-kopie"} for i in usenet)
+    else:
+        # same title from two different NZB indexers is NOT merged (no title-only dedupe)
+        assert len(usenet) == 2 * len({i["title"] for i in usenet})
 
 
 def test_language_filter(viewer: Any, indexers: dict[str, Any]) -> None:

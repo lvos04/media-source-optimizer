@@ -8,9 +8,18 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from mso.features.indexer_engine.contract import ADAPTERS, Adapter, AdapterContext, HealthResult, IndexerConfig
+from mso.features.indexer_engine.contract import (
+    ADAPTERS,
+    Adapter,
+    AdapterContext,
+    HealthResult,
+    IndexerConfig,
+    _vault_secret,
+)
 from mso.features.indexer_engine.errors import STATUSES, EngineError, classify
 from mso.features.indexer_engine.ratelimit import RateSpec
+
+KEY_OPTIONAL = ("newznab", "torznab", "spotweb")  # soorten die ook zonder sleutel bestaan
 
 
 def check(adapter: Adapter, ctx: AdapterContext, clock: Callable[[], float] = time.monotonic) -> HealthResult:
@@ -49,6 +58,12 @@ def context_for(row: dict[str, Any]) -> AdapterContext:
     en valt onder het bestaande adresbeleid (LAN toegestaan), gelijk aan klasse K7."""
     source = f"{'spotweb' if row['kind'] == 'spotweb' else 'direct'}:{row['slug']}"
     options = {k: row[k] for k in ("api_path", "definition_id") if row.get(k)}
+    # een Newznab-achtige bron zonder opgeslagen sleutel wordt zonder sleutel bevraagd (open indexer), net als de
+    # directe client deed; weigert de bron dat, dan meldt zij zelf de inlogfout
+    kind = row.get("auth_kind")
+    if (row.get("adapter") or row["kind"]) in KEY_OPTIONAL and (kind == "none" or (
+            kind == "api_key" and not _vault_secret(f"indexer.{row['slug']}.api_key"))):
+        options["auth"] = "none"
     return AdapterContext(source, IndexerConfig(row["slug"], row["url"].rstrip("/"), options),
                           access_class=row.get("access_class") or "K7",
                           limits=RateSpec(per_minute=row["rate_per_min"], daily_quota=row["daily_quota"]))

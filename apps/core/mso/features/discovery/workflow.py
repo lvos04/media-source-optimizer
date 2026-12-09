@@ -36,6 +36,7 @@ LOGGER = logging.getLogger(__name__)
 DECAY = "verval"  # reden van een actieve bron die tijdelijk terug is naar proef
 DOWNLOADER = {"usenet": "sabnzbd", "torrent": "qbittorrent"}
 SOURCE_KINDS = {"usenet": ["nzb_indexer", "spotweb"], "torrent": ["torrent_indexer"]}
+EXAMPLE = "voorbeeldregel: laat zien hoe deze klasse werkt; het adres bestaat niet"
 PROPOSAL_KINDS = ("account_nodig", "keuze_nodig", "voorwaarden", "betaling_overwegen")
 
 
@@ -243,9 +244,10 @@ def _process(db: Database, e: dict[str, Any], pref: str, auto: bool, hooks: Hook
         return
 
     if e["lifecycle"] in ("ontdekt", "wacht_op_jou"):
-        parked = _unsuitable(e)
+        example = bool(e["access"].get("example"))  # meegeleverd voorbeeld: tonen, nooit beproeven of voorstellen
+        parked = EXAMPLE if example else _unsuitable(e)
         if parked:
-            steps["5_ongeschikt"] += 1
+            steps["5_voorbeeld" if example else "5_ongeschikt"] += 1
         duplicate = None if parked else _duplicate(e, known)
         if duplicate:
             steps["6_dubbel"] += 1

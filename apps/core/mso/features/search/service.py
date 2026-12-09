@@ -1064,6 +1064,7 @@ def _search(
     excluded = list(S.get("search.excluded_languages", []) or [])
     merged: list[NormalizedRelease] = []
     dropped_by_child: dict[str, int] = {}
+    dropped_by_source: dict[str, dict[str, int]] = {}  # per indexer, for the rows under the engine task
     for sid, items in results.items():
         dropped: dict[str, int] = {}
         for r in items:
@@ -1071,6 +1072,8 @@ def _search(
             if why:
                 dropped[why] = dropped.get(why, 0) + 1
                 dropped_by_child[r.source_id] = dropped_by_child.get(r.source_id, 0) + 1
+                per = dropped_by_source.setdefault(r.source_id, {})
+                per[why] = per.get(why, 0) + 1
                 continue
             hop = [] if sid == ENGINE_TASK else [sid]  # the engine task is not a node in the origin graph
             r.trace = [*tr.visited, *hop] + ([r.source_id] if r.source_id != sid else [])
@@ -1079,6 +1082,8 @@ def _search(
                 # a Newznab/Torznab consumer (Prowlarr → Sonarr/Radarr) would grab it unattended: never offered
                 dropped["fake"] = dropped.get("fake", 0) + 1
                 dropped_by_child[r.source_id] = dropped_by_child.get(r.source_id, 0) + 1
+                per = dropped_by_source.setdefault(r.source_id, {})
+                per["fake"] = per.get("fake", 0) + 1
                 continue
             merged.append(r)
         if dropped and sid in by_task:
@@ -1096,6 +1101,8 @@ def _search(
             if outcome is not None:
                 engine = native.summary(outcome)
                 for child in native.reports(outcome):  # one row per indexer; the aggregate row is not a source
+                    if dropped_by_source.get(child.source_id):  # what the filters dropped, per indexer as before
+                        child.message = f"{child.message} {_dropped_text(dropped_by_source[child.source_id])}".strip()
                     reports.append(child)
                     _record(child)
                     if child.status in QUERIED_STATUSES:

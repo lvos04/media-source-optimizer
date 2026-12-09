@@ -16,14 +16,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from mso.audit import audit
 from mso.db import Database, get_db, jsonb
+from mso.features.discovery import bundled
 from mso.features.discovery.classify import classify
 
 MAX_BYTES = 2_000_000
 TRUST_ORDER = ("beheerder", "kanaal", "meegeleverd")  # oplopend vertrouwen
 
-# Meegeleverde catalogus. Bewust leeg: een echte bron komt er pas in met een volledige herkomstregel en een
-# nagelezen, verenigbare licentie (checklist L-1 en S3-4). Niets uit Jackett of Prowlarr is overgenomen.
-BUNDLED: dict[str, Any] = {"catalog": "meegeleverd", "version": "1", "entries": []}
+# Meegeleverde catalogus: eigen voorbeeldregels per protocolsoort en klasse (``bundled.py``). Een echte bron komt er
+# pas in met een volledige herkomstregel en een nagelezen, verenigbare licentie (checklist L-1 en S3-4). Niets uit
+# Jackett of Prowlarr is overgenomen.
+BUNDLED: dict[str, Any] = bundled.CATALOG
 
 
 class CatalogRejected(ValueError):
@@ -49,6 +51,7 @@ class Access(_Strict):
     terms_acceptance: bool = False
     terms_url: str = Field("", max_length=500)
     security_concern: str = Field("", max_length=300)
+    example: bool = False  # voorbeeldregel op een gereserveerde naam: tonen, nooit beproeven of voorstellen
 
 
 class Provenance(_Strict):

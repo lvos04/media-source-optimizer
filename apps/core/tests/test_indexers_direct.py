@@ -101,7 +101,12 @@ def test_spotweb_kind_with_page_parameter(admin: Any, viewer: Any, serve: Any, d
     assert all(i["origin"] == "spotweb" for i in res["items"])
 
 
-def test_rate_limit_quota_and_backoff(admin: Any, viewer: Any, nz: tuple[Any, str], db: Any) -> None:
+def test_rate_limit_quota_and_backoff(
+    admin: Any, viewer: Any, nz: tuple[Any, str], db: Any, direct_client: None
+) -> None:
+    """Limieten en wachttijd van de directe client zelf (``registry.check_limits``/``record_failure``). De eigen engine
+    bewaakt hetzelfde met haar limiter en stroomonderbreker: tests/unit/test_indexer_engine_ratelimit.py en
+    test_indexer_engine_breaker.py, en ``test_engine_rate_limit_and_quota`` hieronder."""
     mock, url = nz
     add_direct(admin, url, label="Snel", rate_per_min=1)
     assert report(search(viewer, q="Expanse"), "direct:snel")["status"] == "ok"
@@ -129,15 +134,29 @@ def test_rate_limit_quota_and_backoff(admin: Any, viewer: Any, nz: tuple[Any, st
     )
 
 
+def test_engine_rate_limit_and_quota(admin: Any, viewer: Any, serve: Any) -> None:
+    """Dezelfde grenzen op de eigen engine (standaard). Een identieke vraag komt uit de zoekcache en kost de bron
+    geen verzoek; een andere vraag binnen de minuut wordt geweigerd, en een dagquotum ook."""
+    add_direct(admin, serve(mock_nz.create_app(apikey=NZ_KEY)), label="Snel", rate_per_min=1)
+    assert report(search(viewer, q="Expanse"), "direct:snel")["status"] == "ok"
+    assert report(search(viewer, q="Expanse"), "direct:snel")["status"] == "ok"  # uit de cache
+    rep = report(search(viewer, q="Dune"), "direct:snel")
+    assert rep["status"] == "rate_limited" and "per minuut" in rep["message"]
+    add_direct(admin, serve(mock_nz.create_app(apikey=NZ_KEY)), label="Quotum", daily_quota=1)
+    assert report(search(viewer, q="Frieren"), "direct:quotum")["status"] == "ok"
+    assert report(search(viewer, q="Suzume"), "direct:quotum")["status"] == "rate_limited"
+
+
 def test_health_job_records_observations(
-    admin: Any, worker: Any, nz: tuple[Any, str], db: Any, caplog: Any
+    admin: Any, worker: Any, nz: tuple[Any, str], serve: Any, db: Any, caplog: Any
 ) -> None:
     caplog.set_level(logging.DEBUG)
     from mso import jobs
 
     mock, url = nz
     add_direct(admin, url, label="Gezond")
-    add_direct(admin, url, label="Kapot", key="verkeerd")
+    # eigen adres: hetzelfde bovenstroomse adres bevraagt de orchestrator hooguit één keer per zoekvraag
+    add_direct(admin, serve(mock_nz.create_app(apikey=NZ_KEY)), label="Kapot", key="verkeerd")
     mock.state.faults.clear()
     jobs.enqueue("indexers.health", {"force": True})
     worker.drain()

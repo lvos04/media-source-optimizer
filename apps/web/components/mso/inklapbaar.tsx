@@ -58,7 +58,7 @@ export function InklapbareSectie({ id, title, sub, count, icon: Icon, defaultOpe
   useEffect(() => { const v = lees(id); if (v !== null) setOpen(v); }, [id]);
   useEffect(() => { if (sein) { setOpen(sein.open); bewaar(id, sein.open); } }, [sein, id]);
   return (
-    <section className={cn(!plain && "card min-w-0 rounded-lg border border-border bg-card text-card-foreground", className)} data-inklap={id}>
+    <section className={cn("[overflow-wrap:anywhere]", !plain && "card min-w-0 rounded-lg border border-border bg-card text-card-foreground", className)} data-inklap={id}>
       <details open={open} onToggle={(e) => { const v = e.currentTarget.open; if (v !== open) { setOpen(v); bewaar(id, v); } }}>
         <summary className={cn("focus-ring flex min-h-touch cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-lg py-2 [&::-webkit-details-marker]:hidden", !plain && "px-4")}>
           <ChevronRight className={cn("ico size-5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")} aria-hidden="true" />

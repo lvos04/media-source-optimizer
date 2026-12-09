@@ -182,7 +182,7 @@ for (const { path, endpoint, interval } of [
     await page.clock.install();
     await page.route(apiPath(endpoint), (route) => connected ? route.continue() : route.abort("internetdisconnected"));
     await page.goto(path);
-    const kpis = page.locator("main .kpi-grid .kpi");
+    const kpis = page.locator("main .kpi-grid:not([data-indexertegels]) .kpi"); // de indexertegels hebben eigen bronnen
     const stale = kpis.locator('[data-status="stale"]');
     await expect(kpis).toHaveCount(4);
     await expect(kpis.locator(".skeleton")).toHaveCount(0);

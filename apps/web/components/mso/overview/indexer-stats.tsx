@@ -32,7 +32,7 @@ export function IndexerStatsSectie({ className }: { className?: string }) {
   const mgMode = engine?.mediaguard_sync.mode;
   return (
     <InklapbareSectie className={className} id="overzicht.indexers" icon={Layers} defaultOpen title={t("ib.stat.titel")} sub={t("ib.stat.sub")}>
-      <section className="kpi-grid p-4" aria-label={t("ib.stat.titel")}>
+      <section className="kpi-grid p-4" data-indexertegels aria-label={t("ib.stat.titel")}>
         {tegel("actief", t("ib.stat.actief"), Activity, getal(s.actief), overzicht.loading)}
         {tegel("beheerd", t("ib.stat.beheerd"), Bot, getal(s.beheerd), overzicht.loading)}
         {tegel("gratis", t("ib.stat.gratis"), Sparkles, getal(s.gratis), overzicht.loading)}

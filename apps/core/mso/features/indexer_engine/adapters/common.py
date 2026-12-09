@@ -47,7 +47,7 @@ MAX_FIELDS = 32
 MAX_WALK = 10_000           # knopen die één pad mag opleveren
 MAX_UNMAPPED = 200          # verschillende onbekende categorieën in de telling
 CHALLENGE_MARKS = fetchlayer._CHALLENGE_MARKS
-XINCLUDE = "{http://www.w3.org/2001/XInclude}"
+XINCLUDE = fetchlayer.XINCLUDE
 FIELDS = ("title", "guid", "download", "magnet", "info", "size", "date", "seeders", "leechers", "grabs", "files",
           "category", "infohash", "imdb_id", "tvdb_id", "tmdb_id")
 # Auth die een gebruiker per indexer mag kiezen; de plaatsing volgt uit de soort.
@@ -83,11 +83,8 @@ def local(tag: Any) -> str:
 
 
 def safe_xml(body: bytes, **limits: int) -> Any:
-    """De ene XML-ingang van de ophaallaag (geen DTD, geen entiteiten), plus: XInclude is een weigering."""
-    root = fetchlayer.parse_xml(body, **limits)
-    if any(isinstance(el.tag, str) and el.tag.startswith(XINCLUDE) for el in root.iter()):
-        raise EngineError("parse_error", "XML geweigerd of onleesbaar")
-    return root
+    """De ene XML-ingang van de ophaallaag (geen DTD, geen entiteiten, geen XInclude)."""
+    return fetchlayer.parse_xml(body, **limits)
 
 
 def clean_text(value: Any, limit: int = MAX_TEXT) -> str:

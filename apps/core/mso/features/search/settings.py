@@ -23,6 +23,16 @@ sr.define(
     help="Maximale wachttijd per indexer/backend. Een time-out wordt apart gerapporteerd, niet als 'leeg'.",
 )
 sr.define(
+    "search.native_engine",
+    "Eigen indexers via de Native Indexer Engine",
+    "bool",
+    False,
+    category="zoeken",
+    help="Aan: alle eigen indexers lopen via de engine en de zoekorchestrator (bronkeuze, zoekbudget, "
+    "stroomonderbreker). Uit: alleen indexers met een eigen adapter; Newznab, Torznab en Spotweb blijven op de "
+    "bestaande directe client. Beide werken zonder Prowlarr.",
+)
+sr.define(
     "search.prowlarr_auto_retry",
     "Prowlarr automatisch opnieuw proberen na time-out",
     "bool",

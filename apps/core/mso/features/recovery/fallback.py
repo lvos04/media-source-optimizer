@@ -53,6 +53,7 @@ from mso.domain import categories
 from mso.domain.outcomes import FAILURE_REASONS, outcome_at, recommend
 from mso.domain.release import is_episodic, parse_title, title_part, title_similarity
 from mso.features.recovery import actions, blacklist, candidates
+from mso.features.recovery import result as recovery_result
 
 LOGGER = logging.getLogger(__name__)
 TARGET = "download_send"
@@ -675,7 +676,11 @@ def handle_outcome(
     except HTTPException as exc:
         _record(o, "skipped", media_ref=media_ref, mapping=mapping, reason=str(exc.detail))
         return "searched"
-    detail = {"counts": res["counts"], "trace_id": res["search"].get("trace_id")}
+    detail = {
+        "counts": res["counts"],
+        "trace_id": res["search"].get("trace_id"),
+        "recovery_result": recovery_result.record(res, ACTOR).as_dict(),
+    }
     if media_ref.startswith("mg:") and not res["requirements"].get("policy_verified"):
         _record(
             o,

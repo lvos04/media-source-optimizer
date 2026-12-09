@@ -17,6 +17,7 @@ import math
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -68,6 +69,7 @@ MISMATCH_FLAGS = {
     "aflevering_geen_film",
     "nummering_ontbreekt",
 }
+ENGINE_TASK = "engine"  # same value as native.ENGINE_TASK (imported lazily: registry imports this module)
 PROWLARR_FAILURE_SLACK_S = 5  # Prowlarr's mostRecentFailure may be stamped slightly before our request
 PROWLARR_PARALLEL = 2  # Prowlarr keeps working on a search after we gave up: never pile up more than this
 _PROWLARR_SLOTS = threading.BoundedSemaphore(PROWLARR_PARALLEL)
@@ -158,9 +160,17 @@ def _scope_ok(query: SearchQuery, scopes: tuple[str, ...] | list[str]) -> bool:
 
 # ------------------------------------------------------------------ planning
 def _plan(
-    query: SearchQuery, trace: origin.Trace, allowed_kinds: set[str] | None, tm: _Timing | None = None
+    query: SearchQuery,
+    trace: origin.Trace,
+    allowed_kinds: set[str] | None,
+    tm: _Timing | None = None,
+    *,
+    feed: bool = False,
+    media_ref: str | None = None,
+    suitable: Callable[[NormalizedRelease], bool] | None = None,
 ) -> tuple[list[_Task], list[SourceReport]]:
     from mso.features.indexers import registry
+    from mso.features.search import native
 
     g = origin.build_graph()
     sources = _source_rows()
@@ -313,7 +323,8 @@ def _plan(
                     )
                 )
 
-    # direct indexers + spotweb
+    # direct indexers + spotweb: via the native engine (own adapter, or search.native_engine) or the direct client
+    engine_rows: list[dict[str, Any]] = []
     for row in registry.list_rows(enabled_only=True):
         sid = registry.source_id(row)
         kind = "spotweb" if row["kind"] == "spotweb" else "direct"
@@ -321,6 +332,12 @@ def _plan(
             continue
         if not _protocol_ok(query, registry.protocol_of(row)):
             continue
+        if native.uses_engine(row):
+            if not native.searched(row):
+                continue
+            if not native.is_listing(query):
+                engine_rows.append(row)  # scope, cycle, breaker and quota: decided per source by the orchestrator
+                continue
         if not _scope_ok(query, row["scopes"]):
             skipped.append(
                 SourceReport(
@@ -339,9 +356,31 @@ def _plan(
             continue
 
         def run_direct(row: dict[str, Any] = row) -> list[NormalizedRelease]:
+            if native.uses_engine(row):  # text-less query: the latest releases through adapter.rss
+                return native.listing(row, query, per_source)
             return registry.search(row, query, trace_header=trace.header(), limit=per_source, timeout=timeout)
 
         tasks.append(_Task(sid, row["label"], tuple(row["scopes"]), run_direct, target=sid))
+    if engine_rows:
+        engine_detail: dict[str, Any] = {"engine": True}
+
+        def run_engine() -> list[NormalizedRelease]:
+            outcome = native.search(
+                query, trace, engine_rows, feed=feed, limit=per_source, media_ref=media_ref, suitable=suitable
+            )
+            engine_detail["outcome"] = outcome
+            return outcome.items
+
+        tasks.append(
+            _Task(
+                native.ENGINE_TASK,
+                f"Eigen indexers ({len(engine_rows)})",
+                ("normal", "anime"),
+                run_engine,
+                target=native.ENGINE_TASK,
+                detail=engine_detail,
+            )
+        )
 
     # pluggable backends (e.g. Slice B header index)
     for b in list(BACKENDS.values()):
@@ -900,6 +939,8 @@ def search(
     sort: str = "relevance",
     slow: bool = False,
     per_actor_limit: int | None = None,
+    media_ref: str | None = None,
+    suitable: Callable[[NormalizedRelease], bool] | None = None,
 ) -> SearchResult:
     """Fan out, merge and page. ``trace`` = origin nodes already visited before this node (anti-loop);
     ``origin_trace`` is the full inbound trace from the Newznab server. Raises origin.LoopRefused.
@@ -907,12 +948,15 @@ def search(
     Identical searches that are already running are coalesced: the caller waits for that result instead of
     starting another fan-out (requests carrying an origin trace — Newznab/anti-loop — are never coalesced).
     ``per_actor_limit``: at most that many *different* searches per actor at once (raises SearchBusy).
-    ``slow``: the user asked to retry after a slow Prowlarr — one attempt with the longer Prowlarr time-out."""
+    ``slow``: the user asked to retry after a slow Prowlarr — one attempt with the longer Prowlarr time-out.
+    ``media_ref`` marks a recovery search of the Recovery Engine for that item: indexers on the native engine are
+    then searched with the recovery profile, and ``suitable`` (the caller's verdict) only decides whether the
+    orchestrator keeps looking. Such a search is never coalesced with another one."""
     if query.media_category and query.media_category not in C.CATEGORIES:
         raise ValueError(f"onbekende categorie {query.media_category}")
-    if origin_trace is not None or trace:
+    if origin_trace is not None or trace or media_ref:
         return _search(query, trace=trace, origin_trace=origin_trace, allowed_kinds=allowed_kinds, sort=sort,
-                       slow=slow)
+                       slow=slow, media_ref=media_ref, suitable=suitable)
     key = _flight_key(query, allowed_kinds, sort, slow)
     with _FLIGHT_LOCK:
         flight = _FLIGHTS.get(key)
@@ -960,10 +1004,14 @@ def _search(
     allowed_kinds: set[str] | None,
     sort: str,
     slow: bool,
+    media_ref: str | None = None,
+    suitable: Callable[[NormalizedRelease], bool] | None = None,
 ) -> SearchResult:
     tr = origin_trace or origin.start(trace)
     tm = timing(slow=slow)
-    tasks, reports = _plan(query, tr, allowed_kinds, tm)
+    tasks, reports = _plan(
+        query, tr, allowed_kinds, tm, feed=origin_trace is not None, media_ref=media_ref, suitable=suitable
+    )
     timeout = tm.timeout
     results: dict[str, list[NormalizedRelease]] = {}
     by_task: dict[str, SourceReport] = {}
@@ -977,6 +1025,8 @@ def _search(
         # Prowlarr may retry once within the budget; other sources are bounded by their own time-out.
         has_prowlarr = any(t.source_id == "prowlarr" for t in tasks)
         overall = max(timeout + 5, tm.remaining() + 2) if has_prowlarr else timeout + 5
+        if any(t.detail.get("engine") for t in tasks):  # the orchestrator guards its own (longer) search budget
+            overall = max(overall, _engine_budget(media_ref) + 5)
         done, not_done = wait(futures, timeout=overall)
         for fut, t in futures.items():
             latency = int((time.monotonic() - started[t.source_id]) * 1000)
@@ -1022,7 +1072,8 @@ def _search(
                 dropped[why] = dropped.get(why, 0) + 1
                 dropped_by_child[r.source_id] = dropped_by_child.get(r.source_id, 0) + 1
                 continue
-            r.trace = [*tr.visited, sid] + ([r.source_id] if r.source_id != sid else [])
+            hop = [] if sid == ENGINE_TASK else [sid]  # the engine task is not a node in the origin graph
+            r.trace = [*tr.visited, *hop] + ([r.source_id] if r.source_id != sid else [])
             _flags(r, query)
             if origin_trace is not None and FAKE_FLAG in r.false_positive_flags:
                 # a Newznab/Torznab consumer (Prowlarr → Sonarr/Radarr) would grab it unattended: never offered
@@ -1034,8 +1085,25 @@ def _search(
             by_task[sid].message = (by_task[sid].message + " " if by_task[sid].message else "") + _dropped_text(
                 dropped
             )
+    engine: dict[str, Any] | None = None
     for t in tasks:
         rep = by_task[t.source_id]
+        if t.detail.get("engine"):
+            from mso.features.indexers import registry
+            from mso.features.search import native
+
+            outcome = t.detail.get("outcome")
+            if outcome is not None:
+                engine = native.summary(outcome)
+                for child in native.reports(outcome):  # one row per indexer; the aggregate row is not a source
+                    reports.append(child)
+                    _record(child)
+                    if child.status in QUERIED_STATUSES:
+                        registry.count_usage(child.source_id, queries=1)
+                continue
+            engine = {"refused": rep.message} if rep.status == "skipped_cycle" else None
+            reports.append(rep)
+            continue
         if t.source_id == "prowlarr":
             note = _slow_note(rep, timeout, sources, t.detail)
             rep.message = note + rep.message
@@ -1087,7 +1155,16 @@ def _search(
         offset=query.offset,
         limit=query.limit,
         trace=list(tr.visited),
+        engine=engine,
     )
+
+
+def _engine_budget(media_ref: str | None) -> float:
+    from mso import settings_registry as sr
+    from mso.features.search_orchestrator import profiles
+
+    key = profiles.RECOVERY if media_ref else str(sr.get("orchestrator.default_profile"))
+    return float(profiles.PROFILES.get(key, profiles.PROFILES[profiles.DEFAULT]).time_budget_s)
 
 
 # ------------------------------------------------------------------ cache + download passthrough
@@ -1107,6 +1184,10 @@ def fetch_download(token: str) -> Fetched:
         for b in list(BACKENDS.values()):
             if b.fetch is not None and b.source_id == row["source_id"]:
                 return b.fetch(dict(row))
+    if (row.get("data") or {}).get("adapter") and row["source_id"].startswith(("direct:", "spotweb:")):
+        from mso.features.search import native
+
+        return native.fetch(dict(row), _source_secret(row["source_id"]))  # result of the native engine
     if row["download_url"]:
         url = fill_secret(row["download_url"], _source_secret(row["source_id"]))
         cap = MAX_NZB_BYTES if row["protocol"] == "usenet" else MAX_TORRENT_BYTES

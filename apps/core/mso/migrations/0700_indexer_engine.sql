@@ -1,8 +1,5 @@
--- UITGESTELD (spoor S1, onderdeel S1-5): deze migratie is NIET actief en is nooit gedraaid.
--- Reden: bestaande tests buiten spoor S1 leggen de migratielijst hard vast op 613 (o.a. test_connector_api,
--- test_machine_keys, test_machine_key_sessions, test_foundation). Activeren hoort bij één schrijver in golf 2:
--- verplaats dit bestand naar apps/core/mso/migrations/0700_indexer_engine.sql en werk die tests in dezelfde
--- wijziging bij. Alleen toevoegend; bestaande rijen blijven werken.
+-- Native Indexer Engine (spoor S1, geactiveerd in golf 2): uitbreiding van direct_indexers (architectuur §8) en de
+-- stand van de stroomonderbreker per bron. Alleen toevoegend; bestaande rijen en INSERTs blijven werken.
 
 -- migrate:up
 ALTER TABLE direct_indexers

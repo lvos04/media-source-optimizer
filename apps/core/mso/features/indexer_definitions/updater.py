@@ -119,7 +119,7 @@ class MemoryStore:
 class StateStore:
     """shortcut: één rij per definitie in ``system_state`` (bestaat al, gaat mee in de back-up). Lezen-wijzigen-
     schrijven is niet vergrendeld tussen API en worker; stap over op de tabellen uit
-    ``0710_indexer_definitions.sql.uitgesteld`` zodra die migratie in golf 2 geactiveerd wordt."""
+    ``migrations/0710_indexer_definitions.sql`` (actief sinds golf 2; de overstap zelf staat nog open)."""
 
     PREFIX = "indexer_definitions:"
 

@@ -359,6 +359,118 @@ def mediaguard_block(db: Database) -> dict[str, Any]:
     return out
 
 
+OWN_SOURCES = "(source_id LIKE 'direct:%%' OR source_id LIKE 'spotweb:%%')"
+OWN_SUBJECTS = "(subject LIKE 'direct:%%' OR subject LIKE 'spotweb:%%')"
+
+
+def indexer_engine_block(db: Database, mediaguard: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Kernmetrieken van de eigen indexers en de Native Indexer Engine. Alles komt uit bestaande tabellen en de
+    stand van de engine in dit proces; zonder gegevens is een telling 0 en een verhouding ``None`` (nooit geschat).
+
+    - gratis = toegangsklasse K1-K3 of een publieke torrentindexer (dezelfde regel als de kostenmodule); de rest
+      telt als betaald of eigen account.
+    - zoekresultaatsucces = aandeel zoekverzoeken aan eigen indexers in de laatste 24 uur dat resultaten gaf.
+    - unieke dekking = releases in de zoekcache die alleen een eigen indexer leverde (geen Prowlarr-bron erbij).
+    """
+    from mso.connectors import base as cb
+    from mso.features.indexer_engine.breaker import BREAKERS
+    from mso.features.indexer_engine.contract import ADAPTERS
+    from mso.features.search import settings as search_settings
+
+    ix = db.fetchone(
+        "SELECT count(*) AS total, "
+        "count(*) FILTER (WHERE enabled AND lifecycle IN ('actief','proef')) AS active, "
+        "count(*) FILTER (WHERE enabled AND lifecycle = 'proef') AS trial, "
+        "count(*) FILTER (WHERE enabled AND lifecycle IN ('actief','proef') AND origin <> 'handmatig') AS managed, "
+        "count(*) FILTER (WHERE enabled AND lifecycle IN ('actief','proef') AND adapter IS NOT NULL) AS native, "
+        "count(*) FILTER (WHERE enabled AND lifecycle IN ('actief','proef') "
+        "  AND (access_class IN ('K1','K2','K3') OR (kind = 'torznab' AND NOT private))) AS free, "
+        "count(*) FILTER (WHERE enabled AND (lifecycle = 'quarantaine' OR consecutive_failures > 0 "
+        "  OR status IN ('offline','auth_failed','degraded'))) AS problem "
+        "FROM direct_indexers"
+    ) or {}
+    active = int(ix.get("active") or 0)
+    free = int(ix.get("free") or 0)
+    open_breakers = sorted(s for s, st in BREAKERS.snapshot().items() if st["state"] != "closed")
+    discovered = db.fetchone(
+        "SELECT count(*) FILTER (WHERE lifecycle = 'ontdekt') AS new, "
+        "count(*) FILTER (WHERE lifecycle = 'wacht_op_jou') AS waiting FROM discovery_state"
+    ) or {}
+    searches = db.fetchone(
+        "SELECT count(*) AS n, count(*) FILTER (WHERE value = 1) AS ok FROM observations "
+        f"WHERE metric = 'search.ok' AND {OWN_SUBJECTS} AND ts > now() - interval '24 hours'"
+    ) or {}
+    n, ok = int(searches.get("n") or 0), int(searches.get("ok") or 0)
+    cache = db.fetchone(
+        "SELECT count(*) AS own, count(*) FILTER (WHERE NOT shared) AS only_own FROM ("
+        "SELECT release_key, bool_or(coalesce(data->>'also_from', '') LIKE '%%prowlarr%%') AS shared "
+        f"FROM release_cache WHERE expires_at > now() AND {OWN_SOURCES} GROUP BY release_key) k"
+    ) or {}
+    prowlarr_sources = int(db.scalar(
+        "SELECT count(*) FROM sources WHERE origin = 'prowlarr' AND enabled AND id LIKE 'prowlarr:%%'") or 0)
+    configured = cb.is_configured("prowlarr")
+    search_on = bool(search_settings.get("search.prowlarr_enabled", True))
+    in_feed = "prowlarr" in (search_settings.get("newznab.backends", []) or [])
+    in_use = configured and search_on
+    if not in_use:
+        dependency, reason = "geen", "Prowlarr wordt niet gebruikt voor zoeken; MSO zoekt met eigen indexers"
+    elif active == 0:
+        dependency, reason = "volledig", "Prowlarr is de enige zoekbron: er is geen actieve eigen indexer"
+    else:
+        dependency, reason = "gedeeltelijk", "Prowlarr zoekt mee naast de eigen indexers"
+    mg = mediaguard or {}
+    return {
+        "available": True,
+        "indexers": {
+            "total": int(ix.get("total") or 0),
+            "active": active,
+            "trial": int(ix.get("trial") or 0),
+            "auto_managed": int(ix.get("managed") or 0),
+            "native_adapter": int(ix.get("native") or 0),
+            "free": free,
+            "paid": active - free,
+            "problem": int(ix.get("problem") or 0),
+            "breakers_open": open_breakers,
+        },
+        "discovery": {"new": int(discovered.get("new") or 0), "waiting_for_you": int(discovered.get("waiting") or 0)},
+        "search": {
+            "window_h": 24,
+            "requests": n,
+            "with_results": ok,
+            "success_ratio": round(ok / n, 3) if n else None,
+        },
+        "coverage": {"own_releases": int(cache.get("own") or 0), "unique_releases": int(cache.get("only_own") or 0)},
+        "engine": {
+            "adapters": sorted(ADAPTERS),
+            "native_for_all": bool(search_settings.get("search.native_engine", False)),
+        },
+        "mediaguard_sync": {
+            "available": bool(mg.get("available")),
+            "mode": mg.get("mode", "standalone"),
+            "wanted_synced_at": mg.get("wanted_synced_at"),
+            "wanted_sync_s": mg.get("wanted_sync_s"),
+            "partial": bool(mg.get("wanted_sync_partial")),
+            "decision_owner": "mediaguard",
+        },
+        "prowlarr": {
+            "configured": configured,
+            "used_for_search": in_use,
+            "used_for_feed": configured and in_feed,
+            "indexers": prowlarr_sources,
+            "dependency": dependency,
+            "reason": reason,
+        },
+    }
+
+
+def _indexer_engine(db: Database, mediaguard: dict[str, Any]) -> dict[str, Any]:
+    try:
+        return indexer_engine_block(db, mediaguard)
+    except Exception as exc:  # het dashboard valt nooit om op dit blok
+        LOGGER.warning("indexer-engineblok niet te berekenen: %s", exc)
+        return {"available": False, "reason": "Indexergegevens konden niet worden gelezen"}
+
+
 def backup_block(db: Database) -> dict[str, Any]:
     row = db.fetchone(
         "SELECT id, kind, created_at, size_bytes, extract(epoch FROM now() - created_at)::bigint AS age_s "
@@ -411,6 +523,7 @@ def overview(_: Principal = Depends(require("viewer"))) -> dict[str, Any]:
     db = get_db()
     conn, jobs_b, fail = connectors_block(db), jobs_block(db), failures_block(db)
     inbox = _waiting(db)
+    mediaguard = mediaguard_block(db)
     return {
         "mode": state.mode(),
         "paused": state.paused(),
@@ -423,7 +536,8 @@ def overview(_: Principal = Depends(require("viewer"))) -> dict[str, Any]:
         "changes": changes_block(db, inbox),
         "costs": costs_block(db),
         "jobs": jobs_b,
-        "mediaguard": mediaguard_block(db),
+        "mediaguard": mediaguard,
+        "indexer_engine": _indexer_engine(db, mediaguard),
         "backup": backup_block(db),
         "goals": goals_block(db),
         "recent_audit": db.fetchall(

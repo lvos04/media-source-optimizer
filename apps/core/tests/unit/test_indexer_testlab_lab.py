@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "mocks"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "apps" / "mocks"))
 
 from msomocks import indexer_lab as lab
 from msomocks import indexer_vectors as vec

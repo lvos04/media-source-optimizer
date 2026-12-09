@@ -312,7 +312,10 @@ def direct_test_adhoc(body: AdhocTest, p: Principal = Depends(require("admin")))
         from mso.vault import get_vault
 
         key = get_vault().get(registry.vault_name(body.slug))
+    # de klasse van de opgeslagen indexer blijft gelden; een nieuwe handmatige invoer is een eigen dienst (K7),
+    # net als bij het aanmaken
     row = {
+        **((registry.get_row(body.slug) if body.slug else None) or {"access_class": "K7"}),
         "slug": body.slug or "test",
         "kind": body.kind,
         "url": url,

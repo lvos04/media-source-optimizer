@@ -123,6 +123,13 @@ def engine_only(row: dict[str, Any]) -> bool:
     return adapter_of(row) not in KIND_PROTOCOL
 
 
+def legacy_client_ok(row: dict[str, Any]) -> bool:
+    """Alleen een uitdrukkelijke K7-bron (eigen beheer, LAN toegestaan) met Newznab-vorm mag via de directe client.
+    Die client kent de toegangsklasse niet: geen ``public_only``, geen poortlijst, geen vastgepind adres. Elke
+    andere rij (K1-K6 of zonder klasse = K1) loopt via de engine (audit N5, R2-1)."""
+    return row.get("access_class") == "K7" and not engine_only(row)
+
+
 def mapping_of(row: dict[str, Any]) -> dict[str, Any] | None:
     # shortcut: de veldtoewijzing staat in ``caps.mapping`` (geen eigen kolom, dus geen migratie); geef haar een
     # eigen kolom bij de eerstvolgende schemawijziging van direct_indexers.
@@ -315,6 +322,8 @@ def client_for(
     api_key: str | None = None,
     timeout: float | None = None,
 ) -> NewznabClient:
+    if row.get("access_class") != "K7":  # fail-closed: geen enkel pad zet een publieke bron op deze client
+        raise ValueError("De directe client is alleen voor klasse K7; elke andere bron loopt via de engine")
     key = api_key if api_key is not None else get_vault().get(vault_name(row["slug"]))
     return NewznabClient(
         row["url"],
@@ -329,13 +338,13 @@ def client_for(
     )
 
 
-def ensure_caps(row: dict[str, Any], client: NewznabClient) -> dict[str, Any]:
+def ensure_caps(row: dict[str, Any], client: NewznabClient | None = None) -> dict[str, Any]:
     caps = row.get("caps") or {}
     fresh = row.get("caps_checked_at") and row["caps_checked_at"] > datetime.now(UTC) - timedelta(hours=24)
     if caps and fresh:
         return caps
     try:
-        caps, _ = client.caps()
+        caps = (client or client_for(row)).caps()[0] if legacy_client_ok(row) else _engine_caps(row)
     except SourceError:
         return caps  # search anyway with spec defaults; the search itself will classify the failure
     store_caps(row, caps)
@@ -359,6 +368,8 @@ def search(
     limit: int,
     timeout: float | None = None,
 ) -> list[NormalizedRelease]:
+    if not legacy_client_ok(row):
+        return _engine_search(row, query, trace_header, limit)
     check_limits(row)
     client = client_for(row, trace_header=trace_header, timeout=timeout)
     caps = ensure_caps(row, client)
@@ -383,8 +394,8 @@ def test(row: dict[str, Any], *, api_key: str | None = None) -> dict[str, Any]:
         validate_url(row["url"])
     except ValueError as exc:
         return {"ok": False, "status": "offline", "message": str(exc)}
-    if engine_only(row):
-        return _engine_test(row)
+    if not legacy_client_ok(row):
+        return _engine_test(row, api_key)
     client = client_for(row, api_key=api_key, timeout=min(float(row.get("timeout_s") or 15), 20))
     try:
         caps, latency = client.caps()
@@ -426,15 +437,45 @@ def test(row: dict[str, Any], *, api_key: str | None = None) -> dict[str, Any]:
 _ENGINE_STATUS = {"ok": "healthy", "auth_error": "auth_failed", "timeout": "offline"}
 
 
-def _engine_test(row: dict[str, Any]) -> dict[str, Any]:
-    """Proef via de engine voor een adapter zonder Newznab-vorm (rss, http_json, http_xml, html, definition)."""
+def _engine_test(row: dict[str, Any], api_key: str | None = None) -> dict[str, Any]:
+    """Proef via de engine: voor een adapter zonder Newznab-vorm en voor elke bron met een andere klasse dan K7.
+    ``api_key`` is de nog niet opgeslagen sleutel uit het venster."""
     from mso.features.indexer_engine import health  # laat: de engine leest dit register niet bij het laden
 
-    name, result = health.check_row(row)
+    name, result = health.check_row(row, api_key)
     ok = result.status == "ok"
     return {"ok": ok, "status": _ENGINE_STATUS.get(result.status, "degraded"),
             "message": f"{name}: {result.message}", "latency_ms": result.latency_ms,
             **({} if ok else {"error_status": result.status})}
+
+
+def _engine_caps(row: dict[str, Any]) -> dict[str, Any]:
+    """Het caps-document via de eigen adapter (``ctx.fetch``: adresbeleid naar klasse, vastgepind adres)."""
+    from mso.features.indexer_engine import health
+    from mso.features.indexer_engine.errors import EngineError
+
+    adapter, ctx = health.bind(row)
+    if not hasattr(adapter, "caps_document"):
+        raise SourceError("error", "Deze adapter kent geen caps-document")
+    try:
+        return dict(adapter.caps_document(ctx))
+    except EngineError as exc:
+        raise SourceError(exc.status, exc.error.message) from None
+
+
+def _engine_search(row: dict[str, Any], query: SearchQuery, trace_header: str | None,
+                   limit: int) -> list[NormalizedRelease]:
+    """Het directe zoekpad voor een bron die niet op de directe client mag: dezelfde vraag via de engine."""
+    from mso.features.search import native, origin  # laat: ``native`` leest dit register
+
+    if native.is_listing(query):
+        return native.listing(row, query, limit)
+    outcome = native.search(query, origin.parse_header(trace_header) or origin.Trace(), [row], feed=False,
+                            limit=limit)
+    for rep in native.reports(outcome):
+        if rep.status not in ("ok", "empty"):
+            raise SourceError(rep.status, rep.message)
+    return list(outcome.items)
 
 
 # ------------------------------------------------------------------ periodic health check
@@ -451,7 +492,7 @@ def health_job(ctx: jobs.JobContext) -> dict[str, Any]:
     for i, row in enumerate(rows):
         sid = source_id(row)
         try:
-            if engine_only(row):  # geen Newznab-caps: de eigen adapter doet de proef
+            if not legacy_client_ok(row):  # publieke klasse of geen Newznab-vorm: de eigen adapter doet de proef
                 res = _engine_test(row)
                 if not res["ok"]:
                     raise SourceError(res["error_status"], res["message"])

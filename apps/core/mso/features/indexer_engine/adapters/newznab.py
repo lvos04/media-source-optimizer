@@ -54,11 +54,15 @@ class NewznabAdapter(RssAdapter):
         return ctx.config.url + "/" + path.lstrip("/"), dict(parse_qsl(fixed)) | params
 
     # Capabilities
-    def capabilities(self, ctx: AdapterContext) -> Capabilities:
+    def caps_document(self, ctx: AdapterContext) -> dict[str, Any]:
+        """Het caps-document in de vorm die ``direct_indexers.caps`` bewaart."""
         root = self._root(self._page(ctx, *self._api(ctx, {"t": "caps"})))
         if local(root.tag) != "caps":
             raise EngineError("parse_error", "Geen geldig caps-document")
-        caps = parse_caps(root)
+        return parse_caps(root)
+
+    def capabilities(self, ctx: AdapterContext) -> Capabilities:
+        caps = self.caps_document(ctx)
         searching = caps["searching"]
         modes = tuple(mode for mode, key in (("search", "search"), ("tvsearch", "tv-search"),
                                              ("movie", "movie-search")) if searching.get(key, {}).get("available"))

@@ -54,27 +54,30 @@ def probe(ctx: AdapterContext, clock: Callable[[], float] = time.monotonic) -> H
     return HealthResult(status, message, round((clock() - start) * 1000))
 
 
-def context_for(row: dict[str, Any]) -> AdapterContext:
+def context_for(row: dict[str, Any], api_key: str | None = None) -> AdapterContext:
     """Context voor een rij uit ``direct_indexers``. Een rij zonder toegangsklasse krijgt de strengste publieke
     klasse (K1: alleen publieke adressen), nooit stilzwijgend K7 (audit N5, B2). LAN-toegang vraagt een rij die
-    uitdrukkelijk K7 draagt."""
+    uitdrukkelijk K7 draagt. ``api_key`` is een nog niet opgeslagen sleutel (proef uit het venster): die vervangt
+    de kluis voor deze ene context; een lege waarde betekent zonder sleutel."""
+    secret = _vault_secret if api_key is None else (lambda _name: api_key or None)
     source = f"{'spotweb' if row['kind'] == 'spotweb' else 'direct'}:{row['slug']}"
     options = {k: row[k] for k in ("api_path", "definition_id") if row.get(k)}
     # een Newznab-achtige bron zonder opgeslagen sleutel wordt zonder sleutel bevraagd (open indexer), net als de
     # directe client deed; weigert de bron dat, dan meldt zij zelf de inlogfout
-    kind = row.get("auth_kind")
+    kind = row.get("auth_kind") if api_key is None else "api_key"
     if (row.get("adapter") or row["kind"]) in KEY_OPTIONAL and (kind == "none" or (
-            kind == "api_key" and not _vault_secret(f"indexer.{row['slug']}.api_key"))):
+            kind == "api_key" and not secret(f"indexer.{row['slug']}.api_key"))):
         options["auth"] = "none"
     return AdapterContext(source, IndexerConfig(row["slug"], row["url"].rstrip("/"), options),
                           access_class=row.get("access_class") or MISSING_CLASS,
-                          limits=RateSpec(per_minute=row["rate_per_min"], daily_quota=row["daily_quota"]))
+                          limits=RateSpec(per_minute=row["rate_per_min"], daily_quota=row["daily_quota"]),
+                          **({} if api_key is None else {"secret_source": secret}))
 
 
-def bind(row: dict[str, Any]) -> tuple[Adapter | None, AdapterContext]:
+def bind(row: dict[str, Any], api_key: str | None = None) -> tuple[Adapter | None, AdapterContext]:
     """``(adapter of None, context)``. De adapter volgt uit de kolom ``adapter`` en anders uit de bestaande soort
     in ``kind``; ``None`` = geen aangemelde adapter of een adapter die zo niet in te richten is."""
-    ctx = context_for(row)
+    ctx = context_for(row, api_key)
     cls = ADAPTERS.get(row.get("adapter") or row["kind"])
     if cls is None:
         return None, ctx
@@ -89,9 +92,9 @@ def bind(row: dict[str, Any]) -> tuple[Adapter | None, AdapterContext]:
         return None, ctx
 
 
-def check_row(row: dict[str, Any]) -> tuple[str, HealthResult]:
+def check_row(row: dict[str, Any], api_key: str | None = None) -> tuple[str, HealthResult]:
     """Geeft ``(adapternaam of "probe", uitslag)``."""
-    adapter, ctx = bind(row)
+    adapter, ctx = bind(row) if api_key is None else bind(row, api_key)
     if adapter is None:
         return "probe", probe(ctx)
     return adapter.name, check(adapter, ctx)

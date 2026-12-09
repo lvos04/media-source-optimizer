@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import socket
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -26,6 +28,7 @@ from mso.features.indexer_engine.breaker import Breakers
 from mso.features.indexer_engine.errors import EngineError
 from mso.features.indexer_engine.ratelimit import IndexerLimiter
 from mso.features.indexers import registry
+from mso.features.search.models import SearchQuery, SourceError
 
 PUBLIEK = "https://publiek.example.org"
 API = "/api/v1/indexers/direct"
@@ -314,6 +317,56 @@ def test_engine_proef_voor_een_adapter_zonder_newznab_vorm(db: Any, monkeypatch:
     uitslag = registry.test(rij("feed"))
     assert uitslag["ok"] is True and uitslag["status"] == "healthy" and uitslag["message"].startswith("rss:")
     assert registry.engine_only(rij("feed")) and not registry.engine_only(nieuw("gewoon"))
+
+
+def test_publieke_bron_loopt_nooit_via_de_directe_client(db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Audit N5, R2-1: een K1-rij waarvan de naam naar een RFC1918-adres oplost (poort 9000, pad ``/cgi-bin/luci``).
+    De proef, de periodieke controle, ``ensure_caps`` en het oude zoekpad lopen via de engine en doen nul verzoeken.
+    De getuige zit onder beide paden: de naamsopvraag (``socket.getaddrinfo``) en ``httpx.Client.send``, waar zowel
+    de directe client als de engine doorheen moet. Tegenproef: dezelfde rij als K7 komt wel bij de getuige aan."""
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, port, *a, **k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.11.12.13", port))])
+    verzoeken: list[str] = []
+
+    def send(self: httpx.Client, request: httpx.Request, **kw: Any) -> httpx.Response:
+        verzoeken.append(str(request.url))
+        return httpx.Response(200, request=request, content=b'<caps><server title="x"/><searching>'
+                                                            b'<search available="yes"/></searching></caps>')
+
+    monkeypatch.setattr(httpx.Client, "send", send)
+    echte = health.bind
+
+    def bind(row: dict[str, Any], *sleutel: Any) -> tuple[Any, Any]:  # alleen verse tellers; de rest blijft echt
+        adapter, ctx = echte(row, *sleutel)
+        ctx.breakers, ctx.limiter = Breakers(), IndexerLimiter()
+        return adapter, ctx
+
+    monkeypatch.setattr(health, "bind", bind)
+    bron = {"kind": "newznab", "label": "Publiek", "url": "http://indexer.example.org:9000",
+            "api_path": "/cgi-bin/luci", "enabled": True}
+    registry.save({**bron, "access_class": "K1"}, slug="pub")
+    assert rij("pub")["access_class"] == "K1" and not registry.engine_only(rij("pub"))
+
+    uitslag = registry.test(rij("pub"))
+    assert uitslag["ok"] is False and uitslag["error_status"] == "blocked_by_policy", uitslag
+    assert registry.test(rij("pub"), api_key="concept")["error_status"] == "blocked_by_policy"  # proef uit het venster
+    klaar = registry.health_job(SimpleNamespace(payload={"force": True}, progress=lambda *a: None))  # type: ignore[arg-type]
+    assert klaar == {"checked": 1, "results": {"direct:pub": "blocked_by_policy"}}
+    assert registry.ensure_caps(rij("pub")) == {}
+    with pytest.raises(SourceError, match="blocked_by_policy"):  # lijst (RSS) op het oude zoekpad
+        registry.search(rij("pub"), SearchQuery(), trace_header=None, limit=5)
+    try:  # zoekvraag op het oude zoekpad: via de orchestrator, die de bron weigert of overslaat
+        assert registry.search(rij("pub"), SearchQuery(q="Dune"), trace_header=None, limit=5) == []
+    except SourceError:
+        pass
+    for zonder_k7 in (rij("pub"), {k: v for k, v in rij("pub").items() if k != "access_class"}):
+        with pytest.raises(ValueError, match="K7"):
+            registry.client_for(zonder_k7)  # ontbrekende klasse telt als K1
+    assert verzoeken == [], "een publieke bron mag via geen enkel pad een intern adres bevragen"
+
+    registry.save({**bron, "label": "Eigen", "access_class": "K7"}, slug="eigen")  # tegenproef: de getuige werkt
+    registry.test(rij("eigen"))
+    assert len(verzoeken) == 2 and all(v.startswith("http://indexer.example.org:9000/cgi-bin/luci?") for v in verzoeken)
 
 
 def test_torrent_uit_mock_blijft_werken_voor_een_k7_bron(db: Any) -> None:

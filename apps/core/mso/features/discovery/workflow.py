@@ -48,7 +48,8 @@ class Stale(HTTPException):
 
 
 def _probe(e: dict[str, Any]) -> dict[str, Any]:
-    """Stap 10 met de bestaande indexerclient (alleen lezen): capabilities en een kleine testvraag."""
+    """Stap 10 (alleen lezen) via ``registry.test``: een catalogusbron (K1-K6) wordt via de engine beproefd, met
+    het adresbeleid van haar klasse (audit N5, R2-1)."""
     row = registry.get_row(e["direct_slug"])
     if row is None:
         return {"ok": False, "status": "missing", "message": "de indexer bestaat niet meer"}

@@ -1,7 +1,8 @@
 """Aansluiting van de zoekdienst op de Native Indexer Engine (S1-S3) en de Intelligent Search Orchestrator (S6).
 
 Een indexer uit ``direct_indexers`` loopt via de engine als de rij een ``adapter`` heeft (migratie 0700) of als de
-instelling ``search.native_engine`` aan staat; anders blijft hij op de bestaande directe client. Een zoekvraag gaat
+instelling ``search.native_engine`` aan staat, en altijd als de rij een andere toegangsklasse dan K7 draagt; alleen
+een K7-bron zonder adapter blijft met de instelling uit op de bestaande directe client. Een zoekvraag gaat
 als één geheel door de orchestrator (bronkeuze, zoekbudget, stroomonderbreker, quotum, ontdubbeling, kringregels);
 een vraag zonder tekst en zonder id (RSS-volgen van Sonarr/Radarr, de proef van een afnemer) gaat per bron via
 ``adapter.rss``. Niets hier bevraagt Prowlarr, MediaGuard, Sonarr of Radarr."""
@@ -38,7 +39,9 @@ _STATUS = {"breaker_open": "backoff", "quota_exhausted": "rate_limited", "not_st
 
 
 def uses_engine(row: dict[str, Any]) -> bool:
-    return bool(row.get("adapter")) or bool(S.get("search.native_engine", False))
+    # een publieke klasse (alles behalve K7) mag nooit op de directe client, ook niet met de instelling uit (R2-1)
+    return (bool(row.get("adapter")) or row.get("access_class") != "K7"
+            or bool(S.get("search.native_engine", False)))
 
 
 def searched(row: dict[str, Any]) -> bool:

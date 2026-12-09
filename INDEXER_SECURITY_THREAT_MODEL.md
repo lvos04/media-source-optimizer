@@ -92,6 +92,16 @@ klasse werd niet op de rij opgeslagen en een rij zonder klasse viel terug op K7 
 keuze van de beheerder, nooit K8) en geeft `health.context_for` een rij zonder klasse K1 (alleen publiek). Het
 onbepaalde IPv6-adres `::` staat in de lijst die in elke klasse geweigerd wordt (N1). Bewijs: §5a.
 
+**Restpad R2-1 (hercontrole ronde 2).** De proef (`registry.test`, ook stap 10 van de ontdekking), de periodieke
+gezondheidscontrole, `ensure_caps` en het oude directe zoekpad gebruikten voor een Newznab-achtige bron de oude
+indexerclient, die de klasse niet kent (geen `public_only`, geen poortlijst, geen vastgepind adres). Nu loopt elke
+rij met een andere klasse dan K7 (of zonder klasse) op al die paden via de engine (`ctx.fetch`); `client_for`
+weigert zo'n rij en de zoekdienst kiest voor haar altijd de engine, ook met `search.native_engine` uit. Alleen een
+uitdrukkelijke K7-bron gebruikt de oude client nog. De proef uit het venster (niet-opgeslagen instellingen) neemt
+de klasse van de opgeslagen indexer over; zonder opgeslagen indexer is het een handmatige invoer van de beheerder
+(K7, zoals bij aanmaken). Bewijs: `test_publieke_bron_loopt_nooit_via_de_directe_client` in
+`apps/core/tests/unit/test_indexer_access_class.py` (nagebootste naamsopvraag en transport, geen echte bron).
+
 **Verplichte tests.** `test_ie_sec_ssrf.py`: catalogusbron naar privé-, loopback-, link-local- en
 metagegevensadres (IPv4, IPv6, IPv4-in-IPv6, decimale en octale schrijfwijze) → `blocked_by_policy`, geen
 verbinding; downloadlink naar intern adres → geweigerd; K7 naar LAN → toegestaan, alleen door beheerder. Bestaand:

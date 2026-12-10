@@ -20,6 +20,13 @@
       "kop": null,
       "sha256": "b5ebba073a8fe8beb715d58e6760feae38e33ad445956d107e64840133dd7924",
       "toelichting": ""
+    },
+    {
+      "kopie": "docs/platform-v2/CONTRACT_1.4_CONFORMITEIT.md",
+      "bron": "docs/platform-v2/CONTRACT_1.4_CONFORMITEIT.md",
+      "kop": null,
+      "sha256": "416fc2f6312eaa34c5e5d06d9ea2a0ff22ac92cb47759d4d5a35c3f20377bd22",
+      "toelichting": ""
     }
   ]
 }

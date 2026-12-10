@@ -1,6 +1,7 @@
 """C1.3-MSO-01 / C1.3-ALG-01: drifttest van de byte-gelijke kopie van het platformcontract (contract 1.4, kop en §10).
 
-``docs/platform-v2/PLATFORM_CONTRACTEN.md`` en ``docs/platform-v2/CONTRACT_1.3_CONFORMITEIT.md`` zijn byte-gelijk aan
+``docs/platform-v2/PLATFORM_CONTRACTEN.md``, ``docs/platform-v2/CONTRACT_1.3_CONFORMITEIT.md`` en
+``docs/platform-v2/CONTRACT_1.4_CONFORMITEIT.md`` zijn byte-gelijk aan
 ``lvos04/ai-server-manager`` op de vaste bron-commit hieronder. Een repo past een kopie nooit aan; een nieuwe kopie
 overnemen is een stap van de orkestratie (``scripts/bronkopie.py bijwerken --soort contract``). Staat de bron naast deze
 repo uitgecheckt (zoals in de bouwomgeving), dan wordt ook de inhoud op die commit nagerekend; de vergelijking met de
@@ -20,11 +21,12 @@ ROOT = Path(__file__).resolve().parents[3]
 PV2 = ROOT / "docs" / "platform-v2"
 BRON_REPO = "lvos04/ai-server-manager"
 #: vaste bron-commit (branch ccr-c133d7a0-kuz1cv); contract 1.4 met het blok model_app (Gate P5, G-35); de
-#: conformiteitslijst 1.3 is op deze commit ongewijzigd
+#: conformiteitslijst 1.3 is op deze commit ongewijzigd; de conformiteitslijst 1.4 is erbij gekomen (Gate P5 ronde 2)
 BRON_COMMIT = "59e30bf8adae4b8fb97fca3d98ae234c9efb7a0d"
 PINS = {
     "PLATFORM_CONTRACTEN.md": "bdf7c0db1427988625d4f89861c96d92918142ce022102139a6945adb8f96c38",
     "CONTRACT_1.3_CONFORMITEIT.md": "b5ebba073a8fe8beb715d58e6760feae38e33ad445956d107e64840133dd7924",
+    "CONTRACT_1.4_CONFORMITEIT.md": "416fc2f6312eaa34c5e5d06d9ea2a0ff22ac92cb47759d4d5a35c3f20377bd22",
 }
 NAAST = ROOT.parent / "ai-server-manager"
 
@@ -44,6 +46,8 @@ def test_kopie_is_contract_1_4() -> None:
     lijst = (PV2 / "CONTRACT_1.3_CONFORMITEIT.md").read_text(encoding="utf-8")
     assert lijst.startswith("# Conformiteit met contract 1.3")
     assert "## 7. media-source-optimizer" in lijst
+    lijst_14 = (PV2 / "CONTRACT_1.4_CONFORMITEIT.md").read_text(encoding="utf-8")
+    assert lijst_14.startswith("# Conformiteit met contract 1.4")
 
 
 def test_pinbestand_noemt_dezelfde_commit_en_sha256() -> None:

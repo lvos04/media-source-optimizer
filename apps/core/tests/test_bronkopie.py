@@ -38,7 +38,7 @@ def test_deze_repo_is_in_orde() -> None:
     assert uit.fouten == []
     soorten = {regel.split("  ")[1].split()[0] for regel in uit.ok}
     assert soorten == {"contract", "peil"}
-    assert len(uit.ok) == 11  # 2 contractbestanden + 9 Peil-kopieën
+    assert len(uit.ok) == 12  # 3 contractbestanden + 9 Peil-kopieën
 
 
 def test_peil_pin_is_1_1_1_met_volledige_commit() -> None:
@@ -62,7 +62,7 @@ def test_naastliggende_bron_heeft_de_gepinde_inhoud() -> None:
 
 
 @pytest.mark.parametrize("afwijking", [None, "andere bytes", "ontbreekt"])
-def test_online_contract_leest_beide_bestanden_op_pin_en_branch(
+def test_online_contract_leest_alle_bestanden_op_pin_en_branch(
     afwijking: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
 ) -> None:
     rel = "docs/platform-v2/HERKOMST_CONTRACT.json"

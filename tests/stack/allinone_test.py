@@ -29,6 +29,8 @@ Scenarios (each prints OK/FAIL, report → tests/stack/results/allinone-report.m
 23  gedeeltelijk archiefherstel en volledige APPDATA-terugval met 1.3.0
 24  upgrade van de gepinde 1.6.1-image met gevulde MediaGuard-cache en herstart met dezelfde websleutel
 25  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.6.1-image
+26  upgrade van de gepinde manifestimage 1.7.0 naar de kandidaat zonder openstaande migraties
+27  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.7.0-image
 """
 
 from __future__ import annotations
@@ -57,6 +59,8 @@ PUBLISHED_160 = ("ghcr.io/lvos04/media-source-optimizer"
                  "@sha256:9bcdec69f7af0bc1747c42326d65f70eda28e6d00d2559d884e00a58ebfbf3da")
 PUBLISHED_161 = ("ghcr.io/lvos04/media-source-optimizer"
                  "@sha256:d17217d82ddbef0f6721c32f7f89aa65cc5bdbbd701cab760f2061a5db44d47a")
+PUBLISHED_170 = ("ghcr.io/lvos04/media-source-optimizer"
+                 "@sha256:7b1ce89e1fe5313384bbb641f37fe722cb7da462e76325ecd33ff049439c63a4")
 GUARD_REVISION = "2512cd761ad30f42a4787935687388e9a3f0d428"
 UPGRADE_150 = (
     "17 upgrade vanaf de gepubliceerde 1.5.0-image",
@@ -75,11 +79,16 @@ UPGRADE_161 = (
     "24 upgrade vanaf de gepubliceerde 1.6.1-image",
     "25 archiefherstel en volledige APPDATA-terugval met 1.6.1",
 )
+UPGRADE_170 = (
+    "26 upgrade vanaf de gepubliceerde 1.7.0-image",
+    "27 archiefherstel en volledige APPDATA-terugval met 1.7.0",
+)
 PUBLISHED_UPGRADES = {
     "1.5.0": (PUBLISHED_150, 501, UPGRADE_150),
     "1.6.0": (PUBLISHED_160, 607, UPGRADE_160),
     "1.3.0": (PUBLISHED_130, 500, UPGRADE_130),
     "1.6.1": (PUBLISHED_161, 613, UPGRADE_161),
+    "1.7.0": (PUBLISHED_170, 770, UPGRADE_170),
 }
 SCENARIO_COUNT = 17 + sum(len(names) for _, _, names in PUBLISHED_UPGRADES.values())
 # CI geeft een vaste naam per job mee, zodat de afsluitende stap ook na afbreken precies deze containers opruimt.
@@ -674,7 +683,10 @@ def published_image_upgrade(tmp: Path, version: str, image: str, schema: int,
                 assert_backup_before_migration(container_logs(), archive["file"], pending[0])
                 backup_detail = "handmatige back-up en archief vooraf"
             else:
-                assert version == "1.6.1" and info["schema_version"] == schema, "de verwachte migraties ontbreken"
+                # Alleen de gepubliceerde image van de kandidaatversie zelf heeft geen openstaande migraties.
+                assert version == candidate_version and info["schema_version"] == schema, (
+                    "de verwachte migraties ontbreken"
+                )
                 assert not archives and manual in backups, "onverwacht migratiearchief of ontbrekende oude back-up"
                 assert "back-up vóór upgrade: niet nodig (geen openstaande migraties)" in container_logs(), (
                     "de opstart bevestigde het pad zonder openstaande migraties niet"

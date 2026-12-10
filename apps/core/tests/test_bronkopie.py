@@ -313,7 +313,7 @@ def test_cli_controleer_geeft_uitgang_0_voor_deze_repo() -> None:
     proc = subprocess.run([sys.executable, str(ROOT / "scripts" / "bronkopie.py"), "controleer"],
                           capture_output=True, text=True, check=False)
     assert proc.returncode == 0, proc.stderr
-    assert "peil 1.1.1" in proc.stdout and "contract 1.3" in proc.stdout
+    assert "peil 1.1.1" in proc.stdout and "contract 1.4" in proc.stdout
 
 
 def test_cli_vergelijk_zonder_bron_is_verkeerd_gebruik() -> None:

@@ -1,9 +1,9 @@
 {
   "soort": "contract",
-  "versie": "1.3",
+  "versie": "1.4",
   "bron_repo": "lvos04/ai-server-manager",
   "bron_ref": "ccr-c133d7a0-kuz1cv",
-  "bron_commit": "d392f5277490ba391c346b4b72e7f7a6d9546bc0",
+  "bron_commit": "59e30bf8adae4b8fb97fca3d98ae234c9efb7a0d",
   "versiebron": "docs/platform-v2/PLATFORM_CONTRACTEN.md",
   "mappen": [],
   "bestanden": [
@@ -11,7 +11,7 @@
       "kopie": "docs/platform-v2/PLATFORM_CONTRACTEN.md",
       "bron": "docs/platform-v2/PLATFORM_CONTRACTEN.md",
       "kop": null,
-      "sha256": "5dbb601184f58d9f3af0cd76b1b23f516454768ec17ca70b26cfc00ee6631102",
+      "sha256": "bdf7c0db1427988625d4f89861c96d92918142ce022102139a6945adb8f96c38",
       "toelichting": ""
     },
     {

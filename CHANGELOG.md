@@ -2,7 +2,7 @@
 
 Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies staan in `docs/MIGRATION.md`.
 
-## [1.7.0] — in voorbereiding
+## [1.7.0] — 2026-12-10
 
 ### Volledige, autonome vervanging van Prowlarr
 MSO zoekt, beoordeelt en beheert zijn indexers zelf; een verse installatie heeft Prowlarr niet meer nodig.

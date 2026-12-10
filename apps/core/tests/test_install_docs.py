@@ -98,9 +98,12 @@ def test_formulier_onderscheidt_huidige_installatie_releasepin_en_hersteldoelen(
 def test_formulier_vereist_digestcontrole_na_beide_tagroutes() -> None:
     formulier = FORMULIER.read_text(encoding="utf-8")
     tagregel = next(regel for regel in formulier.splitlines() if regel.startswith("| | Tag |"))
-    versie = (ROOT / "release/VERSION").read_text(encoding="utf-8").strip()
-    image = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))["image"]
+    bron = (ROOT / "release/VERSION").read_text(encoding="utf-8").strip()
+    manifest = yaml.safe_load(MANIFEST.read_text(encoding="utf-8"))
+    image, versie = manifest["image"], manifest["version"]
+    # Het manifest volgt de laatst gepubliceerde release; de bronversie mag vóór publicatie al hoger zijn.
     assert image["tag"] == versie
+    assert tuple(map(int, versie.split("."))) <= tuple(map(int, bron.split(".")))
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", image["digest"] or "")
     pin = f"`{versie}@{image['digest']}`"
     assert pin in tagregel and f"exacte tag `{versie}`" in tagregel

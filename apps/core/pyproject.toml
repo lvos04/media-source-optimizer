@@ -1,6 +1,6 @@
 [project]
 name = "mso-core"
-version = "1.6.1"
+version = "1.7.0"
 description = "Media Source Optimizer — core API + worker"
 requires-python = ">=3.12"
 license = { text = "GPL-3.0 (see LICENSE in the repository root)" }

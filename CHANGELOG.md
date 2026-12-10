@@ -2,11 +2,40 @@
 
 Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies staan in `docs/MIGRATION.md`.
 
-## [1.6.1] — in voorbereiding
+## [1.7.0] — in voorbereiding
 
-### Eigen indexer-engine als vervanging van Prowlarr (branch `feat/prowlarr-vervanging`, Bezig)
-Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat niet gevalideerd is:
-`IMPLEMENTATION_CHECKLIST.md`, `TEST_RESULTS.md` §0f.
+### Volledige, autonome vervanging van Prowlarr
+MSO zoekt, beoordeelt en beheert zijn indexers zelf; een verse installatie heeft Prowlarr niet meer nodig.
+Alleen tegen simulatoren beproefd; niets op een echte NAS of met echte indexers gevalideerd. Stand, bewijs en wat
+niet gevalideerd is: `IMPLEMENTATION_CHECKLIST.md`, `TEST_RESULTS.md` §0f en `SECURITY_AUDIT.md`.
+
+- **Native Indexer Engine (indexer-engine):** eigen adapters voor Newznab, Torznab, Spotweb, RSS, JSON, XML en definities; veilige
+  ophaallaag (adrescontrole, grenzen, doorverwijzingen), limiter en stroomonderbreker (migratie 0700).
+- **Search Orchestrator:** zoekdienst, feeds en herstel lopen via de eigen engine: instelling `search.native_engine`, sinds golf
+  3A-plus **standaard aan**. Een verse installatie zoekt zonder Prowlarr; Prowlarr blijft een bron zolang die
+  gekoppeld is en aan staat. Uitzetten brengt de directe client terug. Gedrag dat hierdoor verandert: één verzoek
+  per upstream-adres per zoekvraag, een zoekcache van 5 minuten, HTTP 5xx als "niet beschikbaar", samenvoegen op
+  titel plus exacte grootte, en geen `X-MSO-Trace` naar vreemde indexers. Een open indexer zonder sleutel wordt
+  zonder sleutel bevraagd; meer indexers achter één host wachten op een vrije plek in plaats van te falen.
+- **Discovery (ontdekking):** vertrouwde catalogus met acht toegangsklassen en "Wacht op jou" (0720). De meegeleverde
+  catalogus bevat alleen voorbeeldregels; er is geen vrije ontdekking op internet. Zie `AUTONOMOUS_INDEXER_DISCOVERY.md`.
+- **Scoring (scores en zoekprofielen):** zeventien dimensies met uitleg; zeven zoekprofielen, hooguit 16 bronnen per
+  zoekvraag.
+- **Definition Updater (definities):** veilige subset met eigen ontleder en bijwerkbeheer met proefstand en terugval (0710). Er zijn
+  geen definities meegeleverd.
+- **MediaGuard Native Integration:** strategie C: de bestaande feeds `/newznab/api` en `/torznab/api` via MediaGuards stand `direct`,
+  zonder wijziging in MediaGuard; herstel levert `recovery_result` (`recovery-result/1`). Zie
+  `MEDIAGUARD_NATIVE_INTEGRATION.md`.
+- **Prowlarr Migration Assistant (Prowlarr-overstap):** hulp in dertien omkeerbare stappen (0750). MSO verwijdert of stopt Prowlarr nooit. Zie
+  `PROWLARR_MIGRATION_GUIDE.md`.
+- **Autopilot (indexeronderhoud):** hoofdschakelaar "Laat MSO mijn indexers automatisch beheren", vier modi (standaard
+  `advies`), terugdraaien en vergrendelen per indexer (0760).
+- **Free-first Cost Optimizer (indexerkosten):** besparing als bereik met betrouwbaarheid, schaduwsimulatie per betaalde indexer (0770). MSO
+  sluit niets af en zegt niets op.
+- **Peil Web-UI:** indexerbeheer op de schermen NZB-indexers en Torrent-indexers, indexertegels op het overzicht en één
+  vinkje in de setup. De schermen gebruiken exact de routes en vormen van de kern (golf 3A).
+
+### Beveiliging, beproeving en randvoorwaarden
 
 - **Beveiligingsaudit (golf 3B, slot):** proef, gezondheidscontrole, caps en zoeken van een bron met een publieke
   klasse lopen nu altijd via de engine; alleen een K7-bron gebruikt nog de directe client (R2-1, commit `cc5dd8c`).
@@ -20,29 +49,6 @@ Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat 
   in de ontdekking vragen beheermodus; voorbeeldregels tellen niet mee in de tellingen. Zie `TEST_RESULTS.md` §0h.
   Bestaande, handmatig ingevoerde indexers houden K7 (de kolomstandaard van migratie 0700); nieuwe rijen uit de
   ontdekking of de overstap krijgen hun eigen klasse.
-- **Indexer-engine:** eigen adapters voor Newznab, Torznab, Spotweb, RSS, JSON, XML en definities; veilige
-  ophaallaag (adrescontrole, grenzen, doorverwijzingen), limiter en stroomonderbreker (migratie 0700).
-- **Definities:** veilige subset met eigen ontleder en bijwerkbeheer met proefstand en terugval (0710). Er zijn
-  geen definities meegeleverd.
-- **Ontdekking:** vertrouwde catalogus met acht toegangsklassen en "Wacht op jou" (0720). De meegeleverde
-  catalogus bevat alleen voorbeeldregels; er is geen vrije ontdekking op internet. Zie `AUTONOMOUS_INDEXER_DISCOVERY.md`.
-- **Scores en zoekprofielen:** zeventien dimensies met uitleg; zeven zoekprofielen, hooguit 16 bronnen per
-  zoekvraag.
-- **Indexeronderhoud:** hoofdschakelaar "Laat MSO mijn indexers automatisch beheren", vier modi (standaard
-  `advies`), terugdraaien en vergrendelen per indexer (0760).
-- **Indexerkosten:** besparing als bereik met betrouwbaarheid, schaduwsimulatie per betaalde indexer (0770). MSO
-  sluit niets af en zegt niets op.
-- **Prowlarr-overstap:** hulp in dertien omkeerbare stappen (0750). MSO verwijdert of stopt Prowlarr nooit. Zie
-  `PROWLARR_MIGRATION_GUIDE.md`.
-- **MediaGuard:** strategie C: de bestaande feeds `/newznab/api` en `/torznab/api` via MediaGuards stand `direct`,
-  zonder wijziging in MediaGuard; herstel levert `recovery_result` (`recovery-result/1`). Zie
-  `MEDIAGUARD_NATIVE_INTEGRATION.md`.
-- **Zoekdienst, feeds en herstel** lopen via de eigen engine: instelling `search.native_engine`, sinds golf
-  3A-plus **standaard aan**. Een verse installatie zoekt zonder Prowlarr; Prowlarr blijft een bron zolang die
-  gekoppeld is en aan staat. Uitzetten brengt de directe client terug. Gedrag dat hierdoor verandert: één verzoek
-  per upstream-adres per zoekvraag, een zoekcache van 5 minuten, HTTP 5xx als "niet beschikbaar", samenvoegen op
-  titel plus exacte grootte, en geen `X-MSO-Trace` naar vreemde indexers. Een open indexer zonder sleutel wordt
-  zonder sleutel bevraagd; meer indexers achter één host wachten op een vrije plek in plaats van te falen.
 - **Meegeleverde catalogus:** 9 eigen voorbeeldregels (clean-room, GPL-3.0-only) per protocolsoort en klasse K1–K6
   op gereserveerde namen. Ze worden getoond, nooit beproefd. Geen echte bron, niets uit Jackett of Prowlarr.
 - **Back-up en herstel:** de 14 tabellen van 0700–0770 gaan volledig mee in de dump; nu met een hersteltest op
@@ -50,11 +56,17 @@ Nog niet uitgebracht en alleen tegen simulatoren beproefd. Stand, bewijs en wat 
 - **Ketenproeven (mock):** verse installatie zonder Prowlarr, strategie C, overstap in dertien stappen met
   volledige terugval, herstart en definitie-terugval (`apps/core/tests/unit/test_prowlarr_replacement_e2e.py`).
 - **Overzicht:** `GET /api/v1/overview` heeft het blok `indexer_engine`.
-- **Web-UI:** indexerbeheer op de schermen NZB-indexers en Torrent-indexers, indexertegels op het overzicht en één
-  vinkje in de setup. De schermen gebruiken exact de routes en vormen van de kern (golf 3A).
 - **Niet gewijzigd:** de OpenAPI-export (de nieuwe routes staan er nog niet in), machine-sleutels en scopes, de
   MediaGuard-client, poorten en de installatie.
 - **Prestaties:** één gesimuleerde meting, zie `PERFORMANCE_RESULTS.md`.
+- **Installatiemanifest en installatiedocs** blijven op de gepubliceerde 1.6.1 met haar registerdigest tot de
+  1.7.0-release haar digest in `digests.json` heeft vastgelegd.
+
+### Contract 1.4
+- **Contractkopie 1.4:** `docs/platform-v2/PLATFORM_CONTRACTEN.md` en nieuw `CONTRACT_1.4_CONFORMITEIT.md`, bytegelijk
+  aan `ai-server-manager@59e30bf`; pins in `HERKOMST_CONTRACT.json`, `test_contract_kopie.py` en `test_bronkopie.py`.
+
+## [1.6.1] — 2026-11-26
 
 - De releaseworkflow test en publiceert de drie versie-images bij een nieuwe git-tag. De registerdigests
   komen als bijlage bij de GitHub Release.

@@ -1,4 +1,4 @@
-# Een bestaande Media Source Optimizer bijwerken naar 1.7.1
+# Een bestaande Media Source Optimizer bijwerken naar 1.7.2
 
 **NIET GEVALIDEERD (echte NAS).** Begin met het herkennen van de draaiende installatie. Wijzig de app pas na vrijgave van P-INSTALLATIE. Bewaar de oude installatie en haar herstelpunt tot de controles na de update kloppen.
 
@@ -23,8 +23,8 @@
 
 ## 3. Wijzig de bestaande alles-in-één Custom App
 
-1. Controleer de digest voor de alles-in-één-image bij de sleutel `ghcr.io/lvos04/media-source-optimizer:1.7.1` in de releasebijlage. [digests.json van v1.7.1](https://github.com/lvos04/media-source-optimizer/releases/download/v1.7.1/digests.json)
-2. Open de gestopte app onder **Apps → Edit**. Behoud de bestaande opslagkoppelingen, inclusief de bron van `/appdata`, de webpoort en gebruikersinstellingen. Laat **Repository** op `ghcr.io/lvos04/media-source-optimizer` staan of wijzig deze naar die waarde als je de herkomst van de oude alles-in-één-image hebt vastgesteld. Vul bij **Tag** `1.7.1@sha256:c8e87d836b5cb6ff1f4bbabe124edc9227fda1bdeac0898e0a4ba3a6580c557b` in. Accepteert het formulier uitsluitend een versietag, gebruik dan `1.7.1` en controleer de werkelijk opgehaalde registerdigest voordat je het gebruik hervat.
+1. Controleer de digest voor de alles-in-één-image bij de sleutel `ghcr.io/lvos04/media-source-optimizer:1.7.2` in de releasebijlage. [digests.json van v1.7.2](https://github.com/lvos04/media-source-optimizer/releases/download/v1.7.2/digests.json)
+2. Open de gestopte app onder **Apps → Edit**. Behoud de bestaande opslagkoppelingen, inclusief de bron van `/appdata`, de webpoort en gebruikersinstellingen. Laat **Repository** op `ghcr.io/lvos04/media-source-optimizer` staan of wijzig deze naar die waarde als je de herkomst van de oude alles-in-één-image hebt vastgesteld. Vul bij **Tag** `1.7.2@sha256:c816d33bab85eae8527890cb2b6abe387b0b74e00664923af9128b01a6f43665` in. Accepteert het formulier uitsluitend een versietag, gebruik dan `1.7.2` en controleer de werkelijk opgehaalde registerdigest voordat je het gebruik hervat.
 3. Kies **Update** of **Save**. Start MSO als de app gestopt blijft. Controleer in de appdetails de gebruikte image en vergelijk de registerdigest van de lokaal opgehaalde image met de bijlage. Gebruik de teruggelezen digest van deze installatie. Toont de webinterface alleen een Image ID of een tag en kun je de actuele registerdigest nergens aflezen, stop dan hier en houd MSO gepauzeerd. [TrueNAS-formuliervelden](https://www.truenas.com/docs/scale/24.10/scaleuireference/apps/installcustomappscreens/)
 
 ### Overstap vanuit meerdere containers of YAML
@@ -40,7 +40,7 @@ Laat de bestaande appdefinitie en alle opslag staan. Heb je de app uitsluitend v
 | Controle | Verwachte uitkomst |
 |---|---|
 | **Apps → Workloads → View Logs** en appstatus | De container wordt gezond. Bij een bestaand ouder schema verschijnt eerst de back-up vóór de upgrade en daarna de eerste nieuwe migratie. De bronstand controleert SHA-256 en de leesbaarheid van het archief. Een fout houdt de normale diensten tegen. |
-| Portal en **Back-up & updates** | De portal opent, de bestaande beheerder kan inloggen en de versie is 1.7.1. Het doelschema is 770. Versie 1.3.0 begint op 500. Van daaruit worden ook ontbrekende migraties met lagere nummers toegepast. Controleer de vermelding **Vóór upgrade** als het schema is bijgewerkt. |
+| Portal en **Back-up & updates** | De portal opent, de bestaande beheerder kan inloggen en de versie is 1.7.2. Het doelschema is 770. Versie 1.3.0 begint op 500. Van daaruit worden ook ontbrekende migraties met lagere nummers toegepast. Controleer de vermelding **Vóór upgrade** als het schema is bijgewerkt. |
 | Instellingen, historie en koppelingen | Vergelijk de instelling, gebruikers, downloadhistorie en auditregel uit stap 1. Controleer bij de al ingestelde SABnzbd- en qBittorrent-koppelingen hun status en gebruik de verbindingstest. Bevestig dat bestaande wachtrij of historie leesbaar is. |
 | Hervatten | Hervat de oorspronkelijke bedrijfsmodus en automatisering pas na akkoord op alle controles. Verschijnt de eerste-installatiewizard, maak dan geen nieuwe beheerder aan. Stop MSO en controleer eerst de opslagbron. |
 

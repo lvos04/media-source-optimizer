@@ -9,7 +9,7 @@ APPDATA-dataset. Kies bij een eerste installatie een eigen dataset en open MSO o
 hebt bevestigd. Maak de beheerder aan in de MSO-wizard, test de koppelingen vanuit de app en begin in
 **Alleen-lezen**.
 
-Het installatiemanifest bevat de tag en registerdigest van de gepubliceerde alles-in-één-image voor 1.7.1.
+Het installatiemanifest bevat de tag en registerdigest van de gepubliceerde alles-in-één-image voor 1.7.2.
 Controleer de digest vóór ingebruikname. Het containerbewijs vermeldt de geteste bronrevisies.
 [Installatiemanifest](../deploy/manifest/media-source-optimizer.manifest.yaml) · [Containerbewijs](test-evidence/allinone-report.md)
 

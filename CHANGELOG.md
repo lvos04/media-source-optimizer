@@ -2,7 +2,7 @@
 
 Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies staan in `docs/MIGRATION.md`.
 
-## [1.7.2] — in voorbereiding
+## [1.7.2] — 2026-12-11
 
 ### Zelfstandige torrent-indexers zonder Prowlarr
 Open torrentbronnen werken nu volledig binnen MSO, zonder Prowlarr of een andere tussenlaag. Alleen tegen
@@ -32,8 +32,8 @@ simulatoren beproefd; niets op een echte NAS of met echte indexers gevalideerd.
   `vorige` of `ingetrokken` staat opnieuw installeren met activeren geeft 409 in plaats van een succes zonder effect.
 - **Indexer bewerken:** de dialoog stuurt adapter, definitie, klasse en veldtoewijzing alleen mee als ze gewijzigd
   zijn; de indexerlijst toont de adapternaam in het Nederlands.
-- **Installatiemanifest en installatiedocs** blijven op de gepubliceerde 1.7.1 met haar registerdigest tot de
-  1.7.2-release haar digest in `digests.json` heeft vastgelegd.
+- **Installatiemanifest en installatiedocs** wijzen naar de gepubliceerde alles-in-één-image 1.7.2 met
+  registerdigest `sha256:c816d33bab85eae8527890cb2b6abe387b0b74e00664923af9128b01a6f43665` uit `digests.json`.
 
 ## [1.7.1] — 2026-12-11
 

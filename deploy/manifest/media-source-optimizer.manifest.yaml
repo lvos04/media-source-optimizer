@@ -7,13 +7,13 @@ category: media
 description_nl: >-
   Optimaliseert indexers, Usenet-bronnen en downloadclients. PostgreSQL, API, worker en webinterface
   draaien in één image met één APPDATA-dataset.
-version: "1.7.1"
+version: "1.7.2"
 install:
   method: custom_app
 image:
   repository: ghcr.io/lvos04/media-source-optimizer
-  tag: "1.7.1"
-  digest: "sha256:c8e87d836b5cb6ff1f4bbabe124edc9227fda1bdeac0898e0a4ba3a6580c557b"
+  tag: "1.7.2"
+  digest: "sha256:c816d33bab85eae8527890cb2b6abe387b0b74e00664923af9128b01a6f43665"
 custom_app:
   storage:
     - name: appdata

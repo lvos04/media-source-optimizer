@@ -2,7 +2,7 @@
 # Deze proef gebruikt een aparte datamap zodat zij geen data met de losse stack deelt.
 services:
   media-source-optimizer:
-    image: ghcr.io/lvos04/media-source-optimizer:1.7.1@sha256:c8e87d836b5cb6ff1f4bbabe124edc9227fda1bdeac0898e0a4ba3a6580c557b
+    image: ghcr.io/lvos04/media-source-optimizer:1.7.2@sha256:c816d33bab85eae8527890cb2b6abe387b0b74e00664923af9128b01a6f43665
     restart: unless-stopped
     ports:
       - "${MSO_WEB_PORT:-38081}:38081"

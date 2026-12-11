@@ -33,6 +33,8 @@ Scenarios (each prints OK/FAIL, report → tests/stack/results/allinone-report.m
 27  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.7.0-image
 28  upgrade van de gepinde manifestimage 1.7.1 naar de kandidaat zonder openstaande migraties
 29  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.7.1-image
+30  upgrade van de gepinde manifestimage 1.7.2 naar de kandidaat zonder openstaande migraties
+31  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.7.2-image
 """
 
 from __future__ import annotations
@@ -65,6 +67,8 @@ PUBLISHED_170 = ("ghcr.io/lvos04/media-source-optimizer"
                  "@sha256:7b1ce89e1fe5313384bbb641f37fe722cb7da462e76325ecd33ff049439c63a4")
 PUBLISHED_171 = ("ghcr.io/lvos04/media-source-optimizer"
                  "@sha256:c8e87d836b5cb6ff1f4bbabe124edc9227fda1bdeac0898e0a4ba3a6580c557b")
+PUBLISHED_172 = ("ghcr.io/lvos04/media-source-optimizer"
+                 "@sha256:c816d33bab85eae8527890cb2b6abe387b0b74e00664923af9128b01a6f43665")
 GUARD_REVISION = "2512cd761ad30f42a4787935687388e9a3f0d428"
 UPGRADE_150 = (
     "17 upgrade vanaf de gepubliceerde 1.5.0-image",
@@ -91,6 +95,10 @@ UPGRADE_171 = (
     "28 upgrade vanaf de gepubliceerde 1.7.1-image",
     "29 archiefherstel en volledige APPDATA-terugval met 1.7.1",
 )
+UPGRADE_172 = (
+    "30 upgrade vanaf de gepubliceerde 1.7.2-image",
+    "31 archiefherstel en volledige APPDATA-terugval met 1.7.2",
+)
 PUBLISHED_UPGRADES = {
     "1.5.0": (PUBLISHED_150, 501, UPGRADE_150),
     "1.6.0": (PUBLISHED_160, 607, UPGRADE_160),
@@ -98,6 +106,7 @@ PUBLISHED_UPGRADES = {
     "1.6.1": (PUBLISHED_161, 613, UPGRADE_161),
     "1.7.0": (PUBLISHED_170, 770, UPGRADE_170),
     "1.7.1": (PUBLISHED_171, 770, UPGRADE_171),
+    "1.7.2": (PUBLISHED_172, 770, UPGRADE_172),
 }
 SCENARIO_COUNT = 17 + sum(len(names) for _, _, names in PUBLISHED_UPGRADES.values())
 # CI geeft een vaste naam per job mee, zodat de afsluitende stap ook na afbreken precies deze containers opruimt.

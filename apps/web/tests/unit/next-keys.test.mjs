@@ -1,14 +1,20 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+  chmodSync, existsSync, fchmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { afterEach, beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { jsPrefix, manifests, prepareManifests, routeTemplate } from "../../next-keys.mjs";
 import { checkWebSource, removeBuildKeys } from "../../scripts/verpak-web.mjs";
+
+// fchmodSync blijft echt, maar telbaar en per test te laten weigeren (zoals ZFS onder aclmode=restricted).
+vi.mock("node:fs", async (importOriginal) => {
+  const fs = await importOriginal();
+  return { ...fs, fchmodSync: vi.fn(fs.fchmodSync) };
+});
 
 const read = (file) => readFileSync(file, "utf8");
 const readJSON = (file) => JSON.parse(read(file));
@@ -33,7 +39,10 @@ beforeEach(() => {
   writeFileSync(files[2], JSON.stringify(actions));
   writeFileSync(files[3], jsPrefix + JSON.stringify(JSON.stringify(actions)));
 });
-afterEach(() => rmSync(work, { recursive: true, force: true }));
+afterEach(() => {
+  vi.mocked(fchmodSync).mockClear();
+  rmSync(work, { recursive: true, force: true });
+});
 
 test.each([true, false])("verpakt routes en start met eigen sleutels (preview-props aanwezig: %s)", (extra) => {
   if (extra) writeFileSync(files[1], JSON.stringify(preview));
@@ -112,8 +121,40 @@ test("zet een ruimer aangemaakte sleutelmap en runtimemap recht op 0700", () => 
   chmodSync(runtime, 0o755);
   const key = prepareManifests(nextDir, dataDir, runtime);
   expect([web, runtime].map((dir) => statSync(dir).mode & 0o7777)).toEqual([0o700, 0o700]);
+  expect(fchmodSync).toHaveBeenCalledTimes(2); // de mock is echt gekoppeld
   expect(statSync(path.join(web, "server-actions.key")).mode & 0o7777).toBe(0o600);
   expect(read(path.join(web, "server-actions.key"))).toBe(key);
+});
+
+test("roept fchmod niet aan als sleutelmap, runtimemap en nieuwe sleutel al privé zijn", () => {
+  removeBuildKeys(bundle, runtime);
+  mkdirSync(path.join(dataDir, "web"), { mode: 0o700 });
+  mkdirSync(runtime, { mode: 0o700 });
+  prepareManifests(nextDir, dataDir, runtime);
+  expect(statSync(path.join(dataDir, "web/server-actions.key")).mode & 0o7777).toBe(0o600);
+  prepareManifests(nextDir, dataDir, runtime); // bestaande sleutel
+  expect(fchmodSync).not.toHaveBeenCalled();
+});
+
+test("EPERM op fchmod (aclmode=restricted) geeft een Nederlandse melding met pad, modus en herstel", () => {
+  removeBuildKeys(bundle, runtime);
+  const web = path.join(dataDir, "web");
+  mkdirSync(web);
+  chmodSync(web, 0o770);
+  vi.mocked(fchmodSync).mockImplementationOnce(() => {
+    throw Object.assign(new Error("operation not permitted"), { code: "EPERM" });
+  });
+  const fout = (() => {
+    try {
+      prepareManifests(nextDir, dataDir, runtime);
+    } catch (error) {
+      return error.message;
+    }
+  })();
+  expect(fout).toContain(`Kan de rechten van ${web} niet op 700 zetten (EPERM; huidige modus 770, eigenaar ${process.getuid()})`);
+  expect(fout).toMatch(/ACL-modus van de appdata-dataset op Passthrough of gebruik Strip ACL/);
+  expect(statSync(web).mode & 0o7777).toBe(0o770);
+  expect(existsSync(path.join(web, "server-actions.key"))).toBe(false);
 });
 
 test("volgt geen symlink voor de sleutelmap of de sleutel", () => {

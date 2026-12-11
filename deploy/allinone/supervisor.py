@@ -23,6 +23,7 @@ import pwd
 import shutil
 import signal
 import stat
+import struct
 import subprocess
 import sys
 import threading
@@ -42,6 +43,12 @@ PORT = os.environ.get("MSO_PORT", "38081")
 API_PORT = os.environ.get("MSO_API_PORT", "8200")
 DB_URL = f"postgresql://mso@/mso?host={SOCKET_DIR}"
 STOP = threading.Event()
+ZFS_ACL = "system.nfs4_acl_xdr"
+# READ_NAMED_ATTRS, READ_ATTRIBUTES, READ_ACL, SYNCHRONIZE: wat ZFS group@ en everyone@ in elke triviale ACL geeft.
+ACL_METADATA = 0x00120088
+ACL_HERSTEL = (
+    "zet de ACL-modus van de appdata-dataset op Passthrough of gebruik Strip ACL (Datasets → Edit Permissions)"
+)
 
 
 def log(msg: str) -> None:
@@ -99,6 +106,8 @@ def prepare_dirs(*, database_only: bool = False) -> None:
                     continue
                 for dirpath, dirnames, filenames in os.walk(path):
                     for name in [dirpath, *[os.path.join(dirpath, n) for n in dirnames + filenames]]:
+                        if os.path.islink(name):
+                            continue  # ook de link zelf niet: een symlink is nooit van ons
                         try:
                             os.lchown(name, UID, GID)
                         except OSError:
@@ -107,7 +116,7 @@ def prepare_dirs(*, database_only: bool = False) -> None:
     for sub in folders:
         try:
             sub.mkdir(parents=True, exist_ok=True)
-            if root and (sub.lstat().st_uid, sub.lstat().st_gid) != (UID, GID):
+            if root and not sub.is_symlink() and (sub.lstat().st_uid, sub.lstat().st_gid) != (UID, GID):
                 os.lchown(sub, UID, GID)
         except PermissionError as exc:
             raise StartupError(
@@ -145,6 +154,46 @@ def prepare_dirs(*, database_only: bool = False) -> None:
         )
 
 
+def acl_te_ruim(data: bytes) -> bool:
+    """Waar: meer dan de triviale ZFS-ACL (benoemde partijen, overerving, of group@/everyone@ meer dan metadata)."""
+    try:
+        aantal = struct.unpack_from(">II", data)[1]
+        regels = list(struct.iter_unpack(">5I", data[8:]))
+    except struct.error:
+        return True
+    return not aantal or len(regels) != aantal or any(
+        soort not in (0, 1) or speciaal != 1 or wie not in (1, 2, 3) or vlag & ~0xC0
+        or (soort == 0 and wie != 1 and masker & ~ACL_METADATA)
+        for soort, vlag, speciaal, masker, wie in regels
+    )
+
+
+def triviale_acl(mode: int) -> bytes:
+    """De ACL die ZFS na Strip ACL voor 0700 (map) of 0600 (bestand) zet; daarna werkt chmod ook onder restricted."""
+    eigenaar = 0x001E01FF if mode == 0o700 else 0x001E019F
+    regels = ((eigenaar, 0, 1), (ACL_METADATA, 0x40, 2), (ACL_METADATA, 0, 3))
+    return struct.pack(">II", 0, len(regels)) + b"".join(
+        struct.pack(">5I", 0, vlag, 1, masker, wie) for masker, vlag, wie in regels
+    )
+
+
+def maak_prive(fd: int, mode: int, path: Path, root: bool) -> None:
+    """Op de geopende map of het bestand: als root een te ruime NFSv4-ACL naar triviaal, daarna ``mode``."""
+    if root:
+        try:
+            acl: bytes | None = os.getxattr(fd, ZFS_ACL)
+        except OSError:
+            acl = None  # ENOTSUP/EOPNOTSUPP/ENODATA: geen ZFS-NFSv4-ACL, alleen de modebits tellen
+        if acl is not None and acl_te_ruim(acl):
+            try:
+                os.setxattr(fd, ZFS_ACL, triviale_acl(mode))
+                log(f"overgeërfde NFSv4-ACL van {path} teruggezet naar triviaal")
+            except OSError as exc:
+                log(f"LET OP: overgeërfde NFSv4-ACL van {path} niet te vervangen ({exc.strerror}); {ACL_HERSTEL}")
+    if stat.S_IMODE(os.fstat(fd).st_mode) != mode:
+        os.fchmod(fd, mode)
+
+
 def secure_web_keys(root: bool) -> None:
     """Websleutelmap 0700 en bestaande sleutel 0600, zonder ooit een symlink te volgen.
 
@@ -158,21 +207,37 @@ def secure_web_keys(root: bool) -> None:
         log(f"LET OP: {web} niet beveiligd ({exc.strerror}); geen symlink of ander bestandstype gebruiken")
         return
     try:
-        os.fchmod(fd, 0o700)
         try:
-            key = os.open("server-actions.key", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
-        except FileNotFoundError:
-            return
-        try:
-            if not stat.S_ISREG(os.fstat(key).st_mode):
-                raise OSError(0, "geen gewoon bestand")
-            if root:
-                os.fchown(key, UID, GID)
-            os.fchmod(key, 0o600)
-        finally:
-            os.close(key)
+            maak_prive(fd, 0o700, web, root)
+        except OSError as exc:
+            log(f"LET OP: rechten van {web} niet rechtgezet ({exc.strerror}); de webinterface start dan niet; "
+                f"{ACL_HERSTEL}")
+        secure_web_key(fd, web / "server-actions.key", root)  # ook als de map zelf niet lukte
+    finally:
+        os.close(fd)
+
+
+def secure_web_key(dir_fd: int, key: Path, root: bool) -> None:
+    try:
+        fd = os.open(key.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=dir_fd)
+    except FileNotFoundError:
+        return
     except OSError as exc:
-        log(f"LET OP: rechten in {web} niet rechtgezet ({exc.strerror}); de webinterface start dan niet")
+        log(f"LET OP: rechten van {key} niet rechtgezet ({exc.strerror}); de webinterface start dan niet")
+        return
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1 or st.st_dev != os.fstat(dir_fd).st_dev:
+            # Een hardlink of geneste mount deelt eigenaar en rechten met een bestand elders; dat passen we niet aan.
+            log(f"LET OP: {key} is geen eigen gewoon bestand (hardlink, mount of ander type) en blijft ongemoeid; "
+                "de webinterface start dan niet")
+            return
+        if root and (st.st_uid, st.st_gid) != (UID, GID):
+            os.fchown(fd, UID, GID)
+        maak_prive(fd, 0o600, key, root)
+    except OSError as exc:
+        log(f"LET OP: rechten van {key} niet rechtgezet ({exc.strerror}); de webinterface start dan niet; "
+            f"{ACL_HERSTEL}")
     finally:
         os.close(fd)
 

@@ -15,6 +15,20 @@ export const manifests = [
 export const jsPrefix = "self.__RSC_SERVER_MANIFEST=";
 
 const privateError = "De map voor de websleutels moet privé zijn en eigendom van de webgebruiker.";
+const aclHint = "Op TrueNAS: zet de ACL-modus van de appdata-dataset op Passthrough of gebruik Strip ACL op die dataset "
+  + "(Datasets → Edit Permissions) en start de app opnieuw.";
+
+// Onder ZFS aclmode=restricted weigert chmod met EPERM zolang er een uitgebreide NFSv4-ACL op staat.
+function restrict(fd, file, mode) {
+  try {
+    fchmodSync(fd, mode);
+  } catch (error) {
+    if (error.code !== "EPERM" && error.code !== "EACCES") throw error;
+    const st = fstatSync(fd);
+    throw new Error(`Kan de rechten van ${file} niet op ${mode.toString(8)} zetten (${error.code}; huidige modus `
+      + `${(st.mode & 0o7777).toString(8)}, eigenaar ${st.uid}). ${aclHint}`);
+  }
+}
 
 function privateDirectory(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -27,9 +41,9 @@ function privateDirectory(dir) {
     throw error;
   }
   try {
-    if (fstatSync(fd).uid === process.getuid()) fchmodSync(fd, 0o700);
-    const st = fstatSync(fd);
-    if (st.uid !== process.getuid() || (st.mode & 0o077) !== 0) throw new Error(privateError);
+    if (fstatSync(fd).uid !== process.getuid()) throw new Error(privateError);
+    if ((fstatSync(fd).mode & 0o077) !== 0) restrict(fd, dir, 0o700);
+    if ((fstatSync(fd).mode & 0o077) !== 0) throw new Error(privateError);
   } finally {
     closeSync(fd);
   }
@@ -41,7 +55,8 @@ function readKey(file) {
     const st = fstatSync(fd);
     if (!st.isFile() || st.uid !== process.getuid() || (st.mode & 0o7777) !== 0o600 || st.size !== 44) {
       throw new Error(`Ongeldige websleutel of bestandsrechten in ${file} (modus ${(st.mode & 0o7777).toString(8)}, `
-        + `eigenaar ${st.uid}). Verwacht een eigen bestand met modus 0600; de alles-in-één-bewaker zet dit bij een herstart recht.`);
+        + `eigenaar ${st.uid}). Verwacht een eigen bestand met modus 0600. De alles-in-één-image zet dit bij een start als root recht, `
+        + `niet bij de losse compose-image en niet onder ACL-modus Restricted. ${aclHint}`);
     }
     const encoded = readFileSync(fd, "utf8");
     const key = Buffer.from(encoded, "base64");
@@ -68,7 +83,8 @@ function installationKey(dataDir) {
   const candidate = path.join(dir, `.${randomUUID()}.key`);
   const fd = openSync(candidate, "wx", 0o600); // O_EXCL: volgt nooit een symlink
   try {
-    fchmodSync(fd, 0o600); // een overgeërfde ACL kan de aanmaakmodus verruimen
+    // een overgeërfde ACL kan de aanmaakmodus verruimen
+    if ((fstatSync(fd).mode & 0o7777) !== 0o600) restrict(fd, candidate, 0o600);
     writeFileSync(fd, randomBytes(32).toString("base64"));
     fsyncSync(fd);
     linkSync(candidate, file);

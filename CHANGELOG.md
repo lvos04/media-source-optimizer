@@ -10,14 +10,21 @@ modebits dan gevraagd; de webinterface weigerde dan te starten met "De map voor 
 
 - **Alles-in-één-bewaker (`deploy/allinone/supervisor.py`):** `web` is een beheerde map. Bij een start als root
   wordt `/appdata/web` aangemaakt, eigendom van 568:568 en modus 0700; een bestaande `server-actions.key` blijft
-  behouden en krijgt 568:568 en 0600. Symlinks worden nergens gevolgd: de rechtenstap gebeurt via een
-  bestandsdescriptor met `O_NOFOLLOW`, en de eigenaarwissel slaat symlinks over (ook voor de andere beheerde mappen).
-  Lukt de rechtenstap niet, dan volgt een melding in het log; API en worker blijven draaien.
+  inhoudelijk behouden en krijgt 568:568 en 0600. Staat er een overgeërfde (niet-triviale) ZFS NFSv4-ACL op
+  `/appdata/web` of op de sleutel, dan zet de bewaker die via de geopende bestandsdescriptor terug naar de triviale
+  ACL; daarna pas volgt `chmod`, en alleen als de modus afwijkt. Lukt het vervangen of `chmod` niet (bijvoorbeeld onder
+  ACL-modus Restricted), dan volgt een melding in het log met de oplossing (ACL-modus Passthrough of Strip ACL op de
+  appdata-dataset); de sleutel wordt ook dan nog behandeld. Symlinks worden nergens gevolgd of aangepast (ook de link
+  zelf niet, ook in de andere beheerde mappen); een sleutel met een hardlink of op een ander bestandssysteem blijft
+  ongemoeid. Mislukt de rechtenstap, dan starten API en worker wel en weigert alleen de webinterface. Een symlink
+  naar een map op `/appdata/web` wordt niet gevolgd (melding; de webinterface start dan niet). Een bestand of kapotte
+  symlink op `/appdata/web` laat de hele start mislukken, net als bij de andere beheerde mappen.
 - **Web (`apps/web/next-keys.mjs`):** de sleutelmap en de runtimemap worden na het aanmaken via een
-  bestandsdescriptor (`O_NOFOLLOW`) op 0700 gezet; een nieuwe sleutel krijgt na aanmaken expliciet 0600 vóór
-  publicatie. De foutmelding bij een bestaande sleutel met verkeerde rechten noemt nu het pad, de modus en de eigenaar.
-- **Overgeërfde NFSv4-ACL-regels zelf** worden niet verwijderd: de modebits worden strikt gezet, extra ACL-regels
-  op de dataset blijven de keuze van de beheerder.
+  bestandsdescriptor (`O_NOFOLLOW`) op 0700 gezet, alleen als ze ruimer staan; een nieuwe sleutel krijgt alleen bij
+  een afwijkende aanmaakmodus expliciet 0600 vóór publicatie. Weigert ZFS dat (`EPERM`/`EACCES`, ACL-modus
+  Restricted), dan noemt de foutmelding pad, huidige modus, eigenaar en de oplossing. De melding bij een bestaande
+  sleutel met verkeerde rechten belooft niet langer dat een herstart het altijd oplost: de alles-in-één-image doet dat
+  bij een start als root, niet bij de losse compose-image of onder ACL-modus Restricted.
 - **Alles-in-één-proef:** het pad zonder openstaande migraties geldt voor een gepubliceerde image met het schema van
   de kandidaat die niet nieuwer is dan de kandidaat (1.7.0 → 1.7.1).
 - **Installatiemanifest en installatiedocs** blijven op de gepubliceerde 1.7.0 met haar registerdigest tot de

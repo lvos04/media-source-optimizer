@@ -10,8 +10,8 @@
 - Leg bij een upgrade de huidige installatie (D07) vast, inclusief image-tags, API-versies,
   configuratieback-ups, gezondheid en actief gebruik.
 - Gebruik de doeltag en registerdigest uit het releasebewijs. Voor de alles-in-één-image staat de digest bij
-  `ghcr.io/lvos04/media-source-optimizer:1.7.0` en in het installatiemanifest.
-  [digests.json van v1.7.0](https://github.com/lvos04/media-source-optimizer/releases/download/v1.7.0/digests.json) · [Installatiemanifest](../manifest/media-source-optimizer.manifest.yaml)
+  `ghcr.io/lvos04/media-source-optimizer:1.7.1` en in het installatiemanifest.
+  [digests.json van v1.7.1](https://github.com/lvos04/media-source-optimizer/releases/download/v1.7.1/digests.json) · [Installatiemanifest](../manifest/media-source-optimizer.manifest.yaml)
 - Laat de optionele wizardwaarden RPO (maximaal dataverlies) en RTO (maximale hersteltijd) open tot bevestiging (D16).
 - Kies bij een eerste installatie in **Datasets → Add Dataset** een eigen dataset met de preset **Apps**.
   Behoud bij een upgrade de bestaande volledige APPDATA-dataset en de huidige formulierwaarden. Maak vooraf
@@ -26,7 +26,7 @@ Ga naar **Apps → Discover Apps → Custom App**. Open bij een upgrade de besta
 |---|---|---|
 | Application Name | | `media-source-optimizer` bij een eerste installatie. |
 | Image Configuration | Repository | `ghcr.io/lvos04/media-source-optimizer` |
-| | Tag | `1.7.0@sha256:7b1ce89e1fe5313384bbb641f37fe722cb7da462e76325ecd33ff049439c63a4`. Weigert het formulier het digestdeel, vul dan de exacte tag `1.7.0` in. Voer in beide gevallen de [digestcontrole](#na-het-opslaan) uit. |
+| | Tag | `1.7.1@sha256:c8e87d836b5cb6ff1f4bbabe124edc9227fda1bdeac0898e0a4ba3a6580c557b`. Weigert het formulier het digestdeel, vul dan de exacte tag `1.7.1` in. Voer in beide gevallen de [digestcontrole](#na-het-opslaan) uit. |
 | | Pull Policy | *Pull the image if it is not already present on host*. |
 | Container Configuration | Entrypoint / Command / Environment Variables | Leeg laten bij een eerste installatie. Laat bij een upgrade de bestaande instellingen staan. |
 | | Restart Policy | *Unless Stopped*. |

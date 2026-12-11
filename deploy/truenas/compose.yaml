@@ -63,7 +63,7 @@ x-core-volumes: &core-volumes
 
 services:
   init:
-    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.0@sha256:e9a63bab5c95652a7ba23d9946e07952601b4e251b401d2b60aa205e424ae16c}
+    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.1@sha256:8c241bee498229444c83122416b4d8cd5bcc6a0f2a6858ad5866d7d01005c241}
     command: ["init"]
     user: "0:0"
     restart: "no"
@@ -113,7 +113,7 @@ services:
 
   migrate:
     <<: *common
-    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.0@sha256:e9a63bab5c95652a7ba23d9946e07952601b4e251b401d2b60aa205e424ae16c}
+    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.1@sha256:8c241bee498229444c83122416b4d8cd5bcc6a0f2a6858ad5866d7d01005c241}
     command: ["migrate"]
     restart: "no"
     depends_on:
@@ -129,7 +129,7 @@ services:
 
   api:
     <<: *common
-    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.0@sha256:e9a63bab5c95652a7ba23d9946e07952601b4e251b401d2b60aa205e424ae16c}
+    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.1@sha256:8c241bee498229444c83122416b4d8cd5bcc6a0f2a6858ad5866d7d01005c241}
     command: ["api"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -155,7 +155,7 @@ services:
 
   worker:
     <<: *common
-    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.0@sha256:e9a63bab5c95652a7ba23d9946e07952601b4e251b401d2b60aa205e424ae16c}
+    image: ${MSO_CORE_IMAGE:-ghcr.io/lvos04/media-source-optimizer-core:1.7.1@sha256:8c241bee498229444c83122416b4d8cd5bcc6a0f2a6858ad5866d7d01005c241}
     command: ["worker"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -177,7 +177,7 @@ services:
 
   web:
     <<: *common
-    image: ${MSO_WEB_IMAGE:-ghcr.io/lvos04/media-source-optimizer-web:1.7.0@sha256:3c7d88a9b8e1e2dc0cbf3b8526a4c5e68122d6317ab78003313843fc881f5b5c}
+    image: ${MSO_WEB_IMAGE:-ghcr.io/lvos04/media-source-optimizer-web:1.7.1@sha256:a821e9b286ef910a0cfc542d48eee155c26a228d0963648f64876763e7550118}
     depends_on:
       api: {condition: service_healthy}
     environment:

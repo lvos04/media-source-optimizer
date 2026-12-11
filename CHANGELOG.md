@@ -2,7 +2,7 @@
 
 Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies staan in `docs/MIGRATION.md`.
 
-## [1.7.1] — in voorbereiding
+## [1.7.1] — 2026-12-11
 
 ### Herstel: webinterface start op een TrueNAS-dataset met overgeërfde ACL
 Op een ZFS-dataset met het Apps-preset (overgeërfde NFSv4-ACL) kregen `/appdata/web` en de websleutel ruimere
@@ -27,8 +27,8 @@ modebits dan gevraagd; de webinterface weigerde dan te starten met "De map voor 
   bij een start als root, niet bij de losse compose-image of onder ACL-modus Restricted.
 - **Alles-in-één-proef:** het pad zonder openstaande migraties geldt voor een gepubliceerde image met het schema van
   de kandidaat die niet nieuwer is dan de kandidaat (1.7.0 → 1.7.1).
-- **Installatiemanifest en installatiedocs** blijven op de gepubliceerde 1.7.0 met haar registerdigest tot de
-  1.7.1-release haar digest in `digests.json` heeft vastgelegd.
+- **Installatiemanifest en installatiedocs** wijzen naar de gepubliceerde alles-in-één-image 1.7.1 met
+  registerdigest `sha256:c8e87d836b5cb6ff1f4bbabe124edc9227fda1bdeac0898e0a4ba3a6580c557b` uit `digests.json`.
 - Niet gevalideerd op een echte NAS; alleen lokale tests (modebits, symlinks, eigenaarwissel gesimuleerd).
 
 ## [1.7.0] — 2026-12-10

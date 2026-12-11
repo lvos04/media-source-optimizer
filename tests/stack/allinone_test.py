@@ -31,6 +31,8 @@ Scenarios (each prints OK/FAIL, report → tests/stack/results/allinone-report.m
 25  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.6.1-image
 26  upgrade van de gepinde manifestimage 1.7.0 naar de kandidaat zonder openstaande migraties
 27  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.7.0-image
+28  upgrade van de gepinde manifestimage 1.7.1 naar de kandidaat zonder openstaande migraties
+29  herstel uit de handmatige back-up en volledige APPDATA-terugval met de gepinde 1.7.1-image
 """
 
 from __future__ import annotations
@@ -61,6 +63,8 @@ PUBLISHED_161 = ("ghcr.io/lvos04/media-source-optimizer"
                  "@sha256:d17217d82ddbef0f6721c32f7f89aa65cc5bdbbd701cab760f2061a5db44d47a")
 PUBLISHED_170 = ("ghcr.io/lvos04/media-source-optimizer"
                  "@sha256:7b1ce89e1fe5313384bbb641f37fe722cb7da462e76325ecd33ff049439c63a4")
+PUBLISHED_171 = ("ghcr.io/lvos04/media-source-optimizer"
+                 "@sha256:c8e87d836b5cb6ff1f4bbabe124edc9227fda1bdeac0898e0a4ba3a6580c557b")
 GUARD_REVISION = "2512cd761ad30f42a4787935687388e9a3f0d428"
 UPGRADE_150 = (
     "17 upgrade vanaf de gepubliceerde 1.5.0-image",
@@ -83,12 +87,17 @@ UPGRADE_170 = (
     "26 upgrade vanaf de gepubliceerde 1.7.0-image",
     "27 archiefherstel en volledige APPDATA-terugval met 1.7.0",
 )
+UPGRADE_171 = (
+    "28 upgrade vanaf de gepubliceerde 1.7.1-image",
+    "29 archiefherstel en volledige APPDATA-terugval met 1.7.1",
+)
 PUBLISHED_UPGRADES = {
     "1.5.0": (PUBLISHED_150, 501, UPGRADE_150),
     "1.6.0": (PUBLISHED_160, 607, UPGRADE_160),
     "1.3.0": (PUBLISHED_130, 500, UPGRADE_130),
     "1.6.1": (PUBLISHED_161, 613, UPGRADE_161),
     "1.7.0": (PUBLISHED_170, 770, UPGRADE_170),
+    "1.7.1": (PUBLISHED_171, 770, UPGRADE_171),
 }
 SCENARIO_COUNT = 17 + sum(len(names) for _, _, names in PUBLISHED_UPGRADES.values())
 # CI geeft een vaste naam per job mee, zodat de afsluitende stap ook na afbreken precies deze containers opruimt.

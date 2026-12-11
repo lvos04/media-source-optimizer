@@ -592,6 +592,62 @@ def test_activeren_overschrijft_nooit_een_eigen_indexer_en_lekt_geen_sleutel(adm
     assert catalog.entry("animetosho", db)["duplicate_of"] == "direct:animetosho"
     assert not any(s.startswith(ANIMETOSHO) for s in bron.seen), bron.seen
     assert not any("GEHEIM" in s for s in bron.seen if not s.startswith("proxy.eigen.example"))
-    with pytest.raises(ValueError, match="niet overschreven"):  # ook _create zelf overschrijft nooit
+    with pytest.raises(ValueError, match="eigen indexer met deze slug"):  # ook _create zelf overschrijft nooit
         workflow._create(catalog.entry("animetosho", db))
     assert registry.get_row("animetosho") == voor
+
+
+def eigen_k7_animetosho() -> dict[str, Any]:
+    """De beheerder maakt zelf een K7-indexer ``animetosho`` met eigen adres en geheime sleutel."""
+    registry.save({"kind": "torznab", "label": "Eigen proxy", "url": "https://proxy.eigen.example", "enabled": True,
+                   "access_class": "K7", "scopes": ["anime"]}, slug="animetosho", api_key="GEHEIM-SLEUTEL-123")
+    return registry.get_row("animetosho")  # type: ignore[return-value]
+
+
+def eigen_rij_ongemoeid(voor: dict[str, Any]) -> None:
+    rij = registry.get_row("animetosho")
+    assert rij == voor and (rij["url"], rij["access_class"]) == ("https://proxy.eigen.example", "K7"), rij
+    assert get_vault().get(registry.vault_name("animetosho")) == "GEHEIM-SLEUTEL-123"
+
+
+@pytest.mark.parametrize("verouderd", [False, True], ids=["opgeschoond", "kunstmatig-verouderd"])
+def test_verwijderen_en_heraanmaken_met_dezelfde_slug_raakt_de_eigen_indexer_niet(
+        admin: Any, db: Any, manage_mode: None, bron: Bronnen, verouderd: bool) -> None:
+    """MOCK. Scenario uit de herreview: de catalogusregel ``animetosho`` krijgt ``direct_slug=animetosho``, de
+    indexer wordt verwijderd (``direct_slug`` wordt leeg; ook een kunstmatig verouderde ``direct_slug`` wordt
+    afgevangen), daarna maakt de beheerder een eigen K7-indexer met dezelfde slug. Een nieuwe ronde laat adres,
+    klasse en sleutel ongemoeid en stuurt de sleutel nooit naar ``feed.animetosho.org``."""
+    ontdek(db)
+    assert catalog.entry("animetosho", db)["direct_slug"] == "animetosho"
+    assert admin.delete("/api/v1/indexers/direct/animetosho").status_code == 200
+    assert registry.get_row("animetosho") is None
+    assert catalog.entry("animetosho", db)["direct_slug"] is None, "verwijderen laat geen verouderde slug achter"
+    if verouderd:
+        db.execute("UPDATE discovery_state SET direct_slug='animetosho' WHERE catalog_id='animetosho'")
+    voor = eigen_k7_animetosho()
+    bron.seen.clear()
+
+    hooks = workflow.Hooks(probe=lambda e: proef_via_engine(registry.get_row(e["direct_slug"])))
+    for _ in range(2):
+        workflow.run("torrentproef", hooks)
+        eigen_rij_ongemoeid(voor)
+    e = catalog.entry("animetosho", db)
+    assert (e["lifecycle"], e["duplicate_of"], e["direct_slug"]) == ("ontdekt", "direct:animetosho", None), e
+    assert not any(s.startswith(ANIMETOSHO) for s in bron.seen), bron.seen
+    assert not any("GEHEIM" in s for s in bron.seen if not s.startswith("proxy.eigen.example"))
+    r = admin.post("/api/v1/discovery/entries/animetosho/activate")
+    assert r.status_code == 409 and "direct:animetosho" in r.json()["detail"], r.text
+    eigen_rij_ongemoeid(voor)
+
+
+def test_sleutel_bij_de_catalogusregel_vervangt_nooit_die_van_een_eigen_indexer(admin: Any, db: Any,
+                                                                                 manage_mode: None) -> None:
+    """``set_secret`` op ``animetosho`` terwijl een eigen K7-indexer met dezelfde slug bestaat: 409, ook als de
+    regel een (verouderde) ``direct_slug`` heeft; de kluissleutel blijft ``GEHEIM-SLEUTEL-123``."""
+    workflow.run("torrentproef")
+    voor = eigen_k7_animetosho()
+    for slug in (None, "animetosho"):
+        db.execute("UPDATE discovery_state SET direct_slug=%s WHERE catalog_id='animetosho'", (slug,))
+        r = admin.post("/api/v1/discovery/entries/animetosho/secret", json={"value": "ANDERE-SLEUTEL"})
+        assert r.status_code == 409 and "diens sleutel wordt niet overschreven" in r.json()["detail"], r.text
+        eigen_rij_ongemoeid(voor)

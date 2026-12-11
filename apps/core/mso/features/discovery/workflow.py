@@ -51,7 +51,7 @@ def _probe(e: dict[str, Any]) -> dict[str, Any]:
     """Stap 10 (alleen lezen) via ``registry.test``: een catalogusbron (K1-K6) wordt via de engine beproefd, met
     het adresbeleid van haar klasse (audit N5, R2-1)."""
     row = registry.get_row(e["direct_slug"])
-    if row is None:
+    if row is None or not _owns_row(e, row):
         return {"ok": False, "status": "missing", "message": "de indexer bestaat niet meer"}
     return registry.test(row)
 
@@ -116,8 +116,22 @@ def _ask(db: Database, e: dict[str, Any], kind: str, why: str | None = None) -> 
 
 
 def _set_enabled(e: dict[str, Any], enabled: bool) -> None:
-    if e["direct_slug"] and registry.get_row(e["direct_slug"]) is not None:
-        registry.save({"enabled": enabled}, slug=e["direct_slug"])
+    row = registry.get_row(e["id"]) if e["direct_slug"] == e["id"] else None
+    # uitzetten mag ook na een klassewijziging van de eigen rij (bijv. naar K8); aanzetten alleen bij volledig eigendom
+    if row is not None and (_owns_row(e, row) if enabled else _host(row["url"]) == _host(e["url"])):
+        registry.save({"enabled": enabled}, slug=e["id"])
+
+
+def _owns_row(e: dict[str, Any], row: dict[str, Any]) -> bool:
+    """Een rij in ``direct_indexers`` hoort alleen bij deze catalogusregel als de regel haar heeft aangemaakt en
+    adres en klasse nog kloppen; anders is het een eigen indexer (van de beheerder) met dezelfde slug."""
+    return (e.get("direct_slug") == e["id"] and _host(row["url"]) == _host(e["url"])
+            and (row.get("access_class") or registry.DEFAULT_CLASS) == e["access_class"])
+
+
+def _foreign(e: dict[str, Any]) -> bool:
+    """Er bestaat een indexer met de slug van deze regel die niet van deze regel is: nooit aanraken."""
+    return (row := registry.get_row(e["id"])) is not None and not _owns_row(e, row)
 
 
 def _has_key(e: dict[str, Any]) -> bool:
@@ -154,10 +168,12 @@ def _unsuitable(e: dict[str, Any]) -> str | None:
 
 def _known(db: Database, rows: list[dict[str, Any]]) -> dict[str, dict[str, str]]:
     """Wat er al is (stap 6): hosts en namen van bestaande bronnen, en de eerste catalogusregel per host."""
-    own = {e["direct_slug"] for e in rows if e["direct_slug"]}
+    existing = registry.list_rows()
+    by_slug = {r["slug"]: r for r in existing}
+    own = {e["id"] for e in rows if e["id"] in by_slug and _owns_row(e, by_slug[e["id"]])}
     hosts: dict[str, str] = {}
     slugs: dict[str, str] = {}
-    for r in registry.list_rows():
+    for r in existing:
         if r["slug"] not in own:
             hosts[_host(r["url"])] = slugs[r["slug"]] = f"direct:{r['slug']}"
     labels = {
@@ -225,12 +241,15 @@ def _create(e: dict[str, Any]) -> None:
     veldtoewijzing gaan mee en worden door ``registry.save`` gekeurd (``ValueError`` bij een weigering). Een
     bestaande indexer met deze naam die niet door deze regel is aangemaakt (bijv. van de beheerder, met eigen
     sleutel) wordt nooit overschreven, ook niet als die na de laatste ronde is aangemaakt."""
+    existing = registry.get_row(e["id"])
+    if existing is not None and not _owns_row(e, existing):
+        raise ValueError("Er bestaat al een eigen indexer met deze slug")
     registry.save({"kind": catalog.kind_for(e), "adapter": e["adapter"], **catalog.setup_of(e),
                    "label": e["label"], "url": e["url"], "api_path": e["api_path"], "enabled": False,
                    "scopes": list(e["scopes"]), "private": e["access_class"] in ("K5", "K6"),
                    "daily_quota": int(e["access"].get("daily_quota") or 0),
                    "access_class": e["access_class"]}, slug=e["id"],  # klasse uit de regel (B2)
-                  create_only=e["direct_slug"] != e["id"])  # alleen de eigen rij van deze regel mag bijwerken
+                  create_only=existing is None)  # alleen de eigen rij van deze regel mag bijwerken
 
 
 def _last_working(db: Database, e: dict[str, Any]) -> bool:
@@ -255,6 +274,13 @@ def _process(db: Database, e: dict[str, Any], pref: str, auto: bool, hooks: Hook
                       close=PROPOSAL_KINDS)
         return
     if e["lifecycle"] in ("uit", "quarantaine"):
+        return
+    if _foreign(e):  # eigen indexer met dezelfde slug (ook bij een verouderde direct_slug): dubbel, nooit aanraken
+        steps["6_dubbel"] += 1
+        duplicate = f"direct:{e['id']}"
+        if (e["lifecycle"], e["duplicate_of"], e["direct_slug"]) != ("ontdekt", duplicate, None):
+            _save(db, e, actor, lifecycle="ontdekt", reason=f"al aanwezig als {duplicate}", duplicate_of=duplicate,
+                  direct_slug=None, close=())
         return
 
     if e["lifecycle"] in ("ontdekt", "wacht_op_jou"):
@@ -453,8 +479,9 @@ def set_secret(catalog_id: str, value: str, actor: str, db: Database | None = No
     db = db or get_db()
     e = _get(db, catalog_id)
     _refuse(e, "K5")
-    if registry.get_row(e["id"]) is not None and e["direct_slug"] != e["id"]:
-        raise HTTPException(409, detail="Er bestaat al een eigen indexer met deze naam; de sleutel is niet gewijzigd")
+    if _foreign(e):
+        raise HTTPException(409, detail="Er bestaat al een eigen indexer met deze slug; diens sleutel wordt niet "
+                                        "overschreven")
     get_vault().set(registry.vault_name(e["id"]), value)
     with db.tx() as conn:
         inbox.close_items(conn, e["id"], ("account_nodig", "sleutel_verlopen"), status="afgehandeld", actor=actor)
@@ -469,6 +496,9 @@ def activate(catalog_id: str, actor: str, db: Database | None = None) -> dict[st
     state.require_manage_mode()
     if e["access"].get("example"):
         raise HTTPException(409, detail="Een voorbeeldregel heeft geen bestaand adres en is niet te activeren")
+    if _foreign(e):  # ook bij een verouderde direct_slug: de eigen indexer niet aanzetten of als actief tonen
+        raise HTTPException(409, detail=f"Deze bron is al aanwezig als direct:{e['id']}; er is niets aangemaakt of "
+                                        "overschreven")
     e["approved"] = True  # deze handeling ís de keuze
     if _creatable(db, e):  # nog geen indexer: nu aanmaken (met adapter en definitie) en direct activeren
         _start_trial(db, e, actor, "aangemaakt door een beheerder")
@@ -503,7 +533,7 @@ def reactivate(catalog_id: str, actor: str, db: Database | None = None) -> dict[
     _require_writable()
     if e["lifecycle"] not in ("uit", "quarantaine"):
         raise HTTPException(409, detail="Alleen een bron die uit staat of in quarantaine is kan terug")
-    has_row = bool(e["direct_slug"]) and registry.get_row(e["direct_slug"]) is not None
+    has_row = (row := registry.get_row(e["id"])) is not None and _owns_row(e, row)
     _save(db, e, actor, lifecycle="proef" if has_row else "ontdekt", reason="teruggezet door een beheerder",
           owner_disabled=False, ok_probes=0, consecutive_failures=0, trial_until=_trial_end(),
           direct_slug=e["direct_slug"] if has_row else None,

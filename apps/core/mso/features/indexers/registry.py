@@ -249,7 +249,10 @@ def delete(slug: str) -> bool:
     if row is None:
         return False
     db = get_db()
-    db.execute("DELETE FROM direct_indexers WHERE slug=%s", (slug,))
+    with db.tx() as conn:  # geen verouderde direct_slug bij een catalogusregel achterlaten
+        conn.execute("DELETE FROM direct_indexers WHERE slug=%s", (slug,))
+        conn.execute("UPDATE discovery_state SET direct_slug=NULL, updated_at=clock_timestamp() "
+                     "WHERE direct_slug=%s", (slug,))
     get_vault().set(vault_name(slug), None)
     db.execute(
         "UPDATE sources SET enabled=false, meta = meta || '{\"removed\": true}'::jsonb, updated_at=now() "

@@ -50,7 +50,8 @@ beforeEach(() => {
     const pad = url.split("?")[0].replace("/api/v1", "");
     if (init?.method && init.method !== "GET") {
       verzonden.push({ pad, body: init.body ? JSON.parse(String(init.body)) : null });
-      return Response.json(antwoorden[`${init.method} ${pad}`] ?? {});
+      const antwoord = antwoorden[`${init.method} ${pad}`];
+      return antwoord instanceof Response ? antwoord : Response.json(antwoord ?? {});
     }
     opgehaald.push(pad);
     return pad in antwoorden ? Response.json(antwoorden[pad]) : Response.json({ detail: "Not Found" }, { status: 404 });
@@ -165,6 +166,28 @@ describe("DirectIndexerDialog (torrent)", () => {
     expect(verzonden[0].body).not.toHaveProperty("api_path");
   });
 
+  it("stuurt bij bewerken de inrichting alleen mee als die echt gewijzigd is", async () => {
+    const bestaand = {
+      slug: "oud", source_id: "direct:oud", kind: "torznab", protocol: "torrent", label: "Oude definitie", url: "https://oud.example/",
+      api_path: "/api", enabled: true, scopes: ["normal"], private: false, rate_per_min: 30, daily_quota: 0, timeout_s: 15, status: "ok",
+      last_error: null, consecutive_failures: 0, backoff_until: null, caps_checked_at: null,
+      caps: { server: null, searching: null, limits: null, category_count: 0 }, api_key: "leeg", queries_today: 0, created_at: "", updated_at: "",
+      adapter: "definition", definition_id: "niet-meer-actief", access_class: "K1", mapping: null,
+    } as const;
+    await toon(<DirectIndexerDialog protocol="torrent" existing={{ ...bestaand, scopes: ["normal"] }} onClose={() => undefined} onSaved={() => undefined} />);
+    await vul("ix-label", "Nieuwe naam");
+    await klik(knop("Bewaar"));
+    expect(verzonden).toHaveLength(1);
+    expect(verzonden[0].pad).toBe("/indexers/direct/oud");
+    expect(verzonden[0].body).toMatchObject({ label: "Nieuwe naam", enabled: true });
+    for (const veldnaam of ["adapter", "definition_id", "access_class", "mapping"]) expect(verzonden[0].body).not.toHaveProperty(veldnaam);
+    // een echte wijziging van de klasse gaat wel mee, maar alleen dat veld
+    await vul("ix-class", "K6");
+    await klik(knop("Bewaar"));
+    expect(verzonden[1].body).toMatchObject({ access_class: "K6" });
+    for (const veldnaam of ["adapter", "definition_id", "mapping"]) expect(verzonden[1].body).not.toHaveProperty(veldnaam);
+  });
+
   it("biedt op usenet een definitie alleen aan als er een actieve usenet-definitie is", async () => {
     await toon(<DirectIndexerDialog protocol="usenet" onClose={() => undefined} onSaved={() => undefined} />, "/nzb-indexers");
     expect([...veld<HTMLSelectElement>("ix-kind")!.options].map((o) => o.value)).toEqual(["newznab", "spotweb", "rss", "definition"]);
@@ -218,6 +241,41 @@ describe("DefinitiesInhoud", () => {
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     await act(async () => { await Promise.resolve(); });
     expect(veld<HTMLTextAreaElement>("def-inhoud")?.value).toBe("id: eztv\n");
+  });
+
+  it("toont een 422 met {reason, message} als leesbare melding en sluit het venster niet", async () => {
+    antwoorden["POST /definitions/install"] = Response.json(
+      { detail: { reason: "naamkaping", message: "Het id in het bestand hoort bij een ander register" } }, { status: 422 });
+    await toon(<DefinitiesInhoud />);
+    await klik(knop("Definitie toevoegen"));
+    await vul("def-inhoud", "id: nyaa-si\n");
+    await klik(knop("Installeren & activeren"));
+    expect(document.body.textContent).toContain("Het id in het bestand hoort bij een ander register");
+    expect(document.body.textContent).not.toContain("[object Object]");
+    expect(veld("def-inhoud")).not.toBeNull();
+  });
+
+  it("meldt een installatie die in quarantaine belandt als quarantaine, niet als geïnstalleerd", async () => {
+    antwoorden["POST /definitions/install"] = { id: "nyaa-si", version: 3, state: "quarantaine", sha256: "b".repeat(64), protocol: "torrent", label: "Nyaa", links: [] };
+    await toon(<DefinitiesInhoud />);
+    await klik(knop("Definitie toevoegen"));
+    await vul("def-inhoud", "id: nyaa-si\n");
+    await klik(knop("Installeren & activeren"));
+    expect(document.body.textContent).toContain("Nyaa versie 3 staat in quarantaine");
+    expect(document.body.textContent).toContain("Geef de versie hieronder vrij");
+    expect(document.body.textContent).not.toContain("versie 3 geïnstalleerd");
+  });
+
+  it("weigert een bestand boven 64 KiB zonder het in te lezen", async () => {
+    await toon(<DefinitiesInhoud />);
+    await klik(knop("Definitie toevoegen"));
+    const input = veld("def-bestand")!;
+    const groot = new File(["x".repeat(64 * 1024 + 1)], "groot.yml", { type: "text/yaml" });
+    Object.defineProperty(input, "files", { value: [groot] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+    expect(document.querySelector('[role="alert"]')?.textContent).toContain("groter dan 64 KiB");
+    expect(veld<HTMLTextAreaElement>("def-inhoud")?.value).toBe("");
+    expect(verzonden).toEqual([]);
   });
 
   it("toont een kijker geen knop om definities toe te voegen", async () => {

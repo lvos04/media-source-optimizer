@@ -129,8 +129,9 @@ De tabellen hierboven zijn het ontwerp uit fase 0. Werkelijke stand, alleen tege
 
 - **Meegeleverde definities** (`apps/core/mso/features/indexer_definitions/bundled.py`, eigen werk, clean-room,
   GPL-3.0-only, SHA-256 per bestand): `nyaa-si`, `subsplease-rss`, `eztv-api`, `torrents-csv`, `yts-api`. Ze laden
-  onder het register `meegeleverd` bij de start van de werker en bij elke ontdekkingsronde (`updater.ensure_bundled`,
-  idempotent; een definitie van een ander register wordt nooit overschreven). Ze doorlopen dezelfde keuring
+  onder het register `meegeleverd` bij de start van API en werker (`init_runtime`, onder de upgradelock) en bij elke
+  ontdekkingsronde (`updater.ensure_bundled`, idempotent; een definitie van een ander register wordt nooit
+  overschreven). Ze doorlopen dezelfde keuring
   (`parser.parse` + `compat`). Geen van deze bronnen vraagt een account, sleutel, challenge of CAPTCHA; K8 blijft
   geweigerd.
 - **Definitie-adapter:** `rss` (vraag zonder term, `rss=True` in de capabilities), een magnet uit de infohash als de

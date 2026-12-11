@@ -59,10 +59,12 @@ def query_for(req: SearchRequest, indexer: Indexer) -> tuple[EngineQuery, str] |
     q, basis = req.titles[0], "titel"
     if req.kind == "movie" and req.year:
         q, basis = f"{q} {req.year}", "titel_jaar"
-    if req.kind in indexer.search_modes:
+    # een vorm die alleen op id zoekt (bijv. EZTV op IMDb-nummer) krijgt nooit een loze tekstvraag
+    texts = indexer.search_modes if indexer.text_modes is None else indexer.text_modes
+    if req.kind in texts:
         return EngineQuery(kind=req.kind, q=q, categories=req.categories, season=req.season,  # type: ignore[arg-type]
                            episode=episode, limit=limit), basis
-    if "search" not in indexer.search_modes:
+    if "search" not in texts:
         return None
     if req.season is not None:
         q += f" S{req.season:02d}" + (f"E{req.episode:02d}" if req.episode is not None else "")

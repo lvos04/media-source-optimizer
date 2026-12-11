@@ -55,7 +55,8 @@ export function DirectIndexerDialog({ protocol, existing, initialKind, onClose, 
   const [apiPath, setApiPath] = useState(existing?.api_path ?? (startAdapter === "spotweb" ? "/index.php?page=newznabapi" : "/api"));
   const [apiKey, setApiKey] = useState("");
   const [definitionId, setDefinitionId] = useState(existing?.definition_id ?? "");
-  const [mapping, setMapping] = useState(existing?.mapping ? JSON.stringify(existing.mapping, null, 2) : "");
+  const initialMapping = existing?.mapping ? JSON.stringify(existing.mapping, null, 2) : "";
+  const [mapping, setMapping] = useState(initialMapping);
   const [accessClass, setAccessClass] = useState<AccessClass>(existing?.access_class ?? "K7");
   const [scopes, setScopes] = useState<Scope[]>(existing?.scopes ?? ["normal", "anime"]);
   const [priv, setPriv] = useState(existing?.private ?? protocol === "usenet");
@@ -100,6 +101,18 @@ export function DirectIndexerDialog({ protocol, existing, initialKind, onClose, 
       ...(hasMapping ? { mapping: m.value } : {}),
     };
   };
+  /** On edit only the setup fields that changed (the core merges them with the stored row and re-checks the setup
+   * only when one is sent), so a label or on/off change never fails on a definition that is no longer active. */
+  const changedOnly = (extra: Record<string, unknown>) => {
+    if (!existing) return extra;
+    const before: Record<string, unknown> = {
+      adapter: existing.adapter ?? existing.kind, access_class: existing.access_class ?? "K7",
+      definition_id: existing.definition_id ?? null, mapping: existing.mapping ?? null,
+    };
+    // mapping: compare with the text the dialog started with, so a key order from the core is no change
+    const same = (k: string) => k === "mapping" ? mapping === initialMapping : JSON.stringify(extra[k] ?? null) === JSON.stringify(before[k]);
+    return Object.fromEntries(Object.entries(extra).filter(([k]) => !same(k)));
+  };
 
   const test = async () => {
     setError(null);
@@ -127,7 +140,7 @@ export function DirectIndexerDialog({ protocol, existing, initialKind, onClose, 
     const body = {
       label: label.trim() || url.trim(), url: url.trim(), ...(hasApiPath ? { api_path: apiPath } : {}), scopes, private: priv, enabled,
       rate_per_min: Number(rate) || 30, daily_quota: Number(quota) || 0, timeout_s: Number(timeout) || 15,
-      ...(hasKey && apiKey ? { api_key: apiKey } : {}), ...extra,
+      ...(hasKey && apiKey ? { api_key: apiKey } : {}), ...changedOnly(extra),
     };
     try {
       if (existing) await api.patch(`/indexers/direct/${encodeURIComponent(existing.slug)}`, body);

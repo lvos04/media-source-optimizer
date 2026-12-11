@@ -222,12 +222,15 @@ def _may_promote(e: dict[str, Any], pref: str | None) -> bool:
 
 def _create(e: dict[str, Any]) -> None:
     """Stap 9: de directe indexer aanmaken in de stand proef, uit voor productiezoekvragen. Adapter, definitie en
-    veldtoewijzing gaan mee en worden door ``registry.save`` gekeurd (``ValueError`` bij een weigering)."""
+    veldtoewijzing gaan mee en worden door ``registry.save`` gekeurd (``ValueError`` bij een weigering). Een
+    bestaande indexer met deze naam die niet door deze regel is aangemaakt (bijv. van de beheerder, met eigen
+    sleutel) wordt nooit overschreven, ook niet als die na de laatste ronde is aangemaakt."""
     registry.save({"kind": catalog.kind_for(e), "adapter": e["adapter"], **catalog.setup_of(e),
                    "label": e["label"], "url": e["url"], "api_path": e["api_path"], "enabled": False,
                    "scopes": list(e["scopes"]), "private": e["access_class"] in ("K5", "K6"),
                    "daily_quota": int(e["access"].get("daily_quota") or 0),
-                   "access_class": e["access_class"]}, slug=e["id"])  # klasse uit de catalogusregel (B2)
+                   "access_class": e["access_class"]}, slug=e["id"],  # klasse uit de regel (B2)
+                  create_only=e["direct_slug"] != e["id"])  # alleen de eigen rij van deze regel mag bijwerken
 
 
 def _last_working(db: Database, e: dict[str, Any]) -> bool:
@@ -411,20 +414,29 @@ def choose(catalog_id: str, actor: str, db: Database | None = None) -> dict[str,
     db = db or get_db()
     e = _get(db, catalog_id)
     _refuse(e, "K5")
+    creatable = state.automation_allowed() and _creatable(db, e)  # 409 vóór er iets wijzigt
     _save(db, e, actor, approved=True, close=("keuze_nodig", "voorwaarden", "betaling_overwegen"),
           close_status="afgehandeld")
     audit(actor, "discovery.choice", f"Gekozen voor {e['label']} ({e['access_class']})", target=e["id"])
-    if state.automation_allowed() and _creatable(e):  # anders maakt de volgende ronde haar aan
+    if creatable:  # anders maakt de volgende ronde haar aan
         _start_trial(db, e, actor, "proefperiode gestart na keuze van een beheerder")
     return e
 
 
-def _creatable(e: dict[str, Any]) -> bool:
+def _creatable(db: Database, e: dict[str, Any]) -> bool:
     """Een beheerder kan deze regel nu zelf als indexer laten aanmaken (geen voorbeeld, nog geen indexer, en
-    niets meer nodig van de eigenaar)."""
-    return (not e["access"].get("example") and not e["direct_slug"] and not e["duplicate_of"] and e["present"]
+    niets meer nodig van de eigenaar). ``duplicate_of`` komt uit de laatste ronde en kan verouderd zijn: stap 6
+    wordt hier vers tegen de database herhaald, en een bestaande indexer geeft 409 (niets gewijzigd)."""
+    if not (not e["access"].get("example") and not e["direct_slug"] and not e["duplicate_of"] and e["present"]
             and e["lifecycle"] in ("ontdekt", "wacht_op_jou") and _may_promote({**e, "approved": True}, None)
-            and _unsuitable(e) is None)  # stap 5 geldt ook voor een keuze: zonder downloader geen indexer
+            and _unsuitable(e) is None):  # stap 5 geldt ook voor een keuze: zonder downloader geen indexer
+        return False
+    duplicate = (f"direct:{e['id']}" if registry.get_row(e["id"]) is not None
+                 else _duplicate(e, _known(db, catalog.entries(db))))
+    if duplicate:
+        raise HTTPException(409, detail=f"Deze bron is al aanwezig als {duplicate}; er is niets aangemaakt of "
+                                        "overschreven")
+    return True
 
 
 def _start_trial(db: Database, e: dict[str, Any], actor: str, reason: str) -> None:
@@ -458,7 +470,7 @@ def activate(catalog_id: str, actor: str, db: Database | None = None) -> dict[st
     if e["access"].get("example"):
         raise HTTPException(409, detail="Een voorbeeldregel heeft geen bestaand adres en is niet te activeren")
     e["approved"] = True  # deze handeling ís de keuze
-    if _creatable(e):  # nog geen indexer: nu aanmaken (met adapter en definitie) en direct activeren
+    if _creatable(db, e):  # nog geen indexer: nu aanmaken (met adapter en definitie) en direct activeren
         _start_trial(db, e, actor, "aangemaakt door een beheerder")
     if e["lifecycle"] != "proef" or not e["direct_slug"]:
         why = None if e["direct_slug"] else _unsuitable(e)

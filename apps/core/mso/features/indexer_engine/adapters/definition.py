@@ -128,9 +128,11 @@ class DefinitionAdapter(Adapter):
     def capabilities(self, ctx: AdapterContext) -> Capabilities:
         defn = self._bind(ctx)
         ids = sorted({p for _, params in defn.modes for p in params if p.endswith("id")})
+        # een vorm zonder parameters is alleen de lijst (RSS); een vorm zonder q zoekt alleen op id
         # rss: een vraag zonder zoekterm geeft de nieuwste releases (RSS-volgen van Sonarr/Radarr, readiness)
-        return Capabilities(tuple(mode for mode, _ in defn.modes), tuple(ids),
-                            tuple(sorted({cat for _, cat in defn.categories})), rss=True)
+        return Capabilities(tuple(mode for mode, params in defn.modes if params), tuple(ids),
+                            tuple(sorted({cat for _, cat in defn.categories})), rss=True,
+                            text_modes=tuple(mode for mode, params in defn.modes if "q" in params))
 
     # Health
     def health(self, ctx: AdapterContext) -> HealthResult:

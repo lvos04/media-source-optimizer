@@ -183,8 +183,11 @@ def validate_url(url: str) -> str:
 
 
 def save(
-    values: dict[str, Any], *, slug: str | None = None, api_key: str | None = None, clear_key: bool = False
+    values: dict[str, Any], *, slug: str | None = None, api_key: str | None = None, clear_key: bool = False,
+    create_only: bool = False,
 ) -> dict[str, Any]:
+    """Maak of wijzig de indexer ``slug``. Met ``create_only`` alleen nieuw aanmaken: een bestaande rij (van de
+    beheerder of een ander proces) wordt dan nooit overschreven (``ValueError``)."""
     db = get_db()
     if slug is None:
         raise ValueError("slug vereist")
@@ -204,6 +207,8 @@ def save(
         "definition_id",
     ]
     existing = get_row(slug)
+    if create_only and existing is not None:
+        raise ValueError(f"er bestaat al een indexer '{slug}'; die wordt niet overschreven")
     engine = check_setup(values, existing)
     if existing is None:
         data = {c: values[c] for c in cols if c in values and values[c] is not None}

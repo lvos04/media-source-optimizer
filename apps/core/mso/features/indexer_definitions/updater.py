@@ -623,7 +623,8 @@ class UpdateManager:
         """Eén definitie door de normale ronde: keuring (``parser.parse`` + ``compat``), SHA-256, een overzicht met
         het volgende volgnummer en de volgende versie voor dit id, quarantaine bij een verdachte wijziging en de
         auditregels van ``run_round``. ``DefinitionRejected``/``EngineError`` bij een weigering vooraf;
-        ``RoundRejected`` als de ronde niet doorgaat."""
+        ``RoundRejected`` als de ronde niet doorgaat; ``PermissionError`` bij een id van een ander register of bij
+        het opnieuw activeren van exact een versie die op ``vorige`` of ``ingetrokken`` staat."""
         with self._lock:
             defn = parser.parse(content)
             compat(defn)
@@ -640,6 +641,10 @@ class UpdateManager:
                 manifest = self._manifest(register, {defn.id: (number, content, prov)})
                 self.run_round(register, manifest, _sha(manifest), lambda e: content, trust="beheerder",
                                actor=actor)
+            if same is not None and activate and same["state"] in ("vorige", "ingetrokken"):
+                # niet stil 200 zonder effect: terugzetten gaat via rollback, een ingetrokken versie niet opnieuw
+                raise PermissionError(f"Deze versie bestaat al met status {same['state']} (versie "
+                                      f"{same['version']}); er is niets gewijzigd")
             if activate:
                 self._to_active(defn.id, number, actor)
             _, version = self._pick(defn.id, number)

@@ -16,7 +16,7 @@ import json
 import socket
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import httpx
 import pytest
@@ -41,9 +41,14 @@ from mso.features.indexer_definitions import updater as U
 from mso.features.indexer_engine import contract as C
 from mso.features.indexer_engine import health
 from mso.features.indexer_engine.adapters.definition import DefinitionAdapter
+from mso.features.indexer_engine.errors import EngineError
 from mso.features.indexers import registry
 from mso.features.newznab_server import readiness
 from mso.features.search import service
+from mso.features.search_orchestrator import matching
+from mso.features.search_orchestrator.models import Indexer, SearchRequest
+from mso.security import limiter
+from mso.vault import get_vault
 
 VECTOREN = Path(__file__).resolve().parents[4] / "tests" / "vectoren" / "ie" / "yaml"
 TORRENT = nz.torrent_bytes("x", "MOCK.Frieren.05.1080p")
@@ -185,13 +190,13 @@ def test_meegeleverde_definities_lezen_mock_antwoorden(def_id: str, url: str, ti
     defn = parser.parse(tekst.encode())
     U.compat(defn)
     assert defn.protocol == "torrent" and defn.login is None and urlsplit(url).hostname in defn.hosts
-    adres, params, hosts = interpreter.build_request(defn, url, C.SearchQuery(q="Frieren"), {}, "K1")
-    assert urlsplit(adres).hostname in hosts and all(v != "" for v in params.values())
+    adres, _, hosts = interpreter.build_request(defn, url, C.SearchQuery(q="Frieren"), {}, "K1")
+    assert urlsplit(adres).hostname in hosts
 
     adapter = DefinitionAdapter(defn)
     ctx, mock = ctx_voor(def_id, url)
     caps = adapter.capabilities(ctx)
-    assert caps.rss is True and caps.search_modes
+    assert caps.rss is True
     gevonden = adapter.parse(adapter.rss(ctx, [], 50))
     assert [r.title for r in gevonden] == [titel] and mock.seen[0].startswith(urlsplit(url).hostname or "?")
     release = gevonden[0]
@@ -211,6 +216,87 @@ def test_imdb_en_lege_zoekterm_in_de_definities() -> None:
     csv = parser.parse(definities.TORRENTS_CSV.encode())
     _, params, _ = interpreter.build_request(csv, "https://torrents-csv.com", C.SearchQuery(), {}, "K1")
     assert params["q"] == "1080p"
+
+
+@pytest.mark.parametrize(("def_id", "url", "veld"), [
+    ("nyaa-si", "https://nyaa.si", "q"),
+    ("torrents-csv", "https://torrents-csv.com", "q"),
+    ("yts-api", "https://yts.mx", "query_term"),
+])
+def test_zoekterm_komt_echt_bij_de_bron_aan(def_id: str, url: str, veld: str) -> None:
+    """MOCK. De zoekterm staat in het verzoek dat de MOCK-bron ontvangt (niet alleen in het opgebouwde verzoek)."""
+    defn = parser.parse(definities.DEFINITIONS[def_id][1].encode())
+    adapter = DefinitionAdapter(defn)
+    ctx, mock = ctx_voor(def_id, url)
+    adapter.search(ctx, C.SearchQuery(kind="search", q="Frieren 05"))
+    ontvangen = parse_qs(mock.seen[-1].split("?", 1)[1])
+    assert ontvangen[veld] == ["Frieren 05"], mock.seen
+
+
+def test_zoekvormen_zijn_eerlijk_gedeclareerd() -> None:
+    """MOCK-loos. EZTV zoekt alleen op IMDb-nummer (geen loze tekstvraag), SubsPlease is alleen een lijst (RSS):
+    de planner slaat een tekstvraag daar over (``skipped_scope``), een id-vraag of de lijst gaat wel door."""
+    def caps(def_id: str) -> C.Capabilities:
+        url = parser.parse(definities.DEFINITIONS[def_id][1].encode()).links[0]
+        return DefinitionAdapter(parser.parse(definities.DEFINITIONS[def_id][1].encode())).capabilities(
+            ctx_voor(def_id, url)[0])
+
+    eztv, subs, yts = caps("eztv-api"), caps("subsplease-rss"), caps("yts-api")
+    assert (eztv.search_modes, eztv.id_params, eztv.text_modes, eztv.rss) == (("tvsearch",), ("imdbid",), (), True)
+    assert (subs.search_modes, subs.id_params, subs.text_modes, subs.rss) == ((), (), (), True)
+    assert set(yts.text_modes or ()) == {"search", "movie"} and yts.id_params == ("imdbid",)
+
+    def ix(c: C.Capabilities) -> Indexer:
+        return Indexer("direct:x", "x", "torrent", run=lambda q: [], id_params=c.id_params,
+                       search_modes=c.search_modes, text_modes=c.text_modes)
+
+    tekst = SearchRequest(kind="tvsearch", titles=("The Expanse",), season=2, episode=5)
+    assert matching.query_for(tekst, ix(eztv)) is None, "EZTV krijgt geen tekstvraag"
+    assert matching.query_for(tekst, ix(subs)) is None, "SubsPlease krijgt geen tekstvraag"
+    query, basis = matching.query_for(SearchRequest(kind="tvsearch", titles=("The Expanse",), imdb_id="tt3230854"),
+                                      ix(eztv)) or (None, "")
+    assert basis == "id" and query is not None and query.imdb_id == "tt3230854" and not query.q
+    defn = parser.parse(definities.EZTV.encode())
+    _, params, _ = interpreter.build_request(defn, "https://eztvx.to", query, {}, "K1")
+    assert params == {"limit": "50", "imdb_id": "3230854"}
+    # zonder text_modes (Torznab-caps of een oudere adapter) blijft het oude gedrag: elke zoekvorm draagt tekst
+    oud = Indexer("direct:o", "o", "torrent", run=lambda q: [], search_modes=("tvsearch",))
+    assert matching.query_for(tekst, oud) is not None
+
+
+def test_ongeldige_infohash_geeft_geen_release() -> None:
+    """MOCK-loos. Een infohash moet exact 40 hex-tekens zijn: te kort (32), te lang of met niet-hex-tekens levert
+    geen magnet en geen release zonder download of magnet."""
+    adapter = DefinitionAdapter(parser.parse(definities.TORRENTS_CSV.encode()))
+
+    def lees(*hashes: str) -> list[Any]:
+        body = json.dumps({"torrents": [{"infohash": h, "name": f"MOCK.{i}.1080p", "size_bytes": 1, "seeders": 1}
+                                        for i, h in enumerate(hashes)]}).encode()
+        return adapter.parse(C.RawPage("direct:torrents-csv", body, "application/json"))
+
+    fout = ["a" * 32, "a" * 41, "g" * 40, "z" + "a" * 39, "a" * 39 + " ", " " + "a" * 39, ""]
+    for h in fout:
+        with pytest.raises(EngineError) as exc:
+            lees(h)
+        assert exc.value.status == "blocked_by_policy", h
+    goed = lees(*fout, "A" * 40)
+    assert [r.infohash_v1 for r in goed] == ["a" * 40]
+    assert all(r.download_url and r.download_url.startswith("magnet:?xt=urn:btih:" + "a" * 40) for r in goed)
+
+
+def test_titel_kan_geen_magnetparameters_injecteren() -> None:
+    """MOCK-loos. De titel gaat volledig gecodeerd (``quote(title, safe='')``) in ``dn``: ``&tr=``, ``&xs=``, ``#`` en
+    ``%`` worden geen eigen parameter of fragment."""
+    adapter = DefinitionAdapter(parser.parse(definities.TORRENTS_CSV.encode()))
+    titel = "MOCK&tr=https://evil.example&xs=bad#frag%20"
+    body = json.dumps({"torrents": [{"infohash": "b" * 40, "name": titel, "size_bytes": 1, "seeders": 1}]}).encode()
+    [release] = adapter.parse(C.RawPage("direct:torrents-csv", body, "application/json"))
+    magnet = release.extra["magnet"]
+    assert magnet == f"magnet:?xt=urn:btih:{'b' * 40}&dn={quote(titel, safe='')}"
+    assert "&tr=" not in magnet and "&xs=" not in magnet and "#" not in magnet and "evil.example&" not in magnet
+    delen = urlsplit(magnet)
+    assert delen.fragment == "" and parse_qs(delen.query) == {"xt": [f"urn:btih:{'b' * 40}"], "dn": [titel]}
+    assert release.download_url == magnet
 
 
 def test_meegeleverd_laden_is_idempotent_en_overschrijft_geen_beheerder() -> None:
@@ -250,6 +336,64 @@ def test_installeren_via_de_api(admin: Any, operator: Any, db: Any) -> None:
     U.ensure_bundled()
     overname = definities.NYAA.replace("https://nyaa.si", "https://kaping.example")
     assert admin.post(url, json={"content": overname}).status_code == 409, "een meegeleverde id blijft van haar"
+
+
+def test_installeren_verdachte_hostwijziging_gaat_in_quarantaine(admin: Any, db: Any) -> None:
+    """MOCK-loos. Een nieuwe versie met een andere host komt via ``install`` in quarantaine; versie 1 blijft actief."""
+    url = "/api/v1/definitions/install"
+    assert admin.post(url, json={"content": eigen_definitie()}).json()["state"] == "actief"
+    andere_host = eigen_definitie().replace("https://eigen-bron.example", "https://andere-bron.example")
+    r = admin.post(url, json={"content": andere_host})
+    assert r.status_code == 200 and (r.json()["version"], r.json()["state"]) == (2, "quarantaine"), r.text
+    item = next(i for i in admin.get("/api/v1/definitions").json()["items"] if i["id"] == "mso-proef-eigen")
+    assert item["active_version"] == 1 and item["links"] == ["https://eigen-bron.example"]
+    assert {v["version"]: v["state"] for v in item["versions"]} == {1: "actief", 2: "quarantaine"}
+    assert "verdachte_wijziging: links" in next(v["reason"] for v in item["versions"] if v["version"] == 2)
+
+
+def test_installeren_weigert_extern_register_en_stil_heractiveren(admin: Any, db: Any) -> None:
+    """MOCK-loos. Een register op afstand is niet handmatig aan te vullen (422); exact een versie die op ``vorige``
+    staat opnieuw installeren met ``activate`` geeft 409 in plaats van 200 zonder effect."""
+    url = "/api/v1/definitions/install"
+    meta = U.MANAGER.store.meta()
+    meta["registers"]["extern"] = {"url": "https://register.example/index.json", "pin": ""}
+    U.MANAGER.store.set_meta(meta)
+    r = admin.post(url, json={"content": eigen_definitie("mso-proef-extern"), "register": "extern"})
+    assert r.status_code == 422 and "van afstand" in r.json()["detail"], r.text
+    assert U.MANAGER.store.get("mso-proef-extern") is None and "serial" not in U.MANAGER.registers()["extern"]
+
+    v1 = eigen_definitie()
+    assert admin.post(url, json={"content": v1}).json()["state"] == "actief"
+    r = admin.post(url, json={"content": v1.replace("size: 50", "size: 40")})
+    assert r.status_code == 200 and (r.json()["version"], r.json()["state"]) == (2, "actief"), r.text
+    r = admin.post(url, json={"content": v1})
+    assert r.status_code == 409 and "bestaat al met status vorige" in r.json()["detail"], r.text
+    item = next(i for i in admin.get("/api/v1/definitions").json()["items"] if i["id"] == "mso-proef-eigen")
+    assert item["active_version"] == 2, "niets gewijzigd"
+    r = admin.post(url, json={"content": v1, "activate": False})
+    assert r.status_code == 200 and (r.json()["version"], r.json()["state"]) == (1, "vorige"), "alleen tonen mag"
+
+
+def test_installeren_keurt_compat_en_kent_een_limiet(admin: Any, db: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """MOCK-loos. ``install`` roept de compatibiliteitsproef aan (weigering → 422, niets opgeslagen) en staat hooguit
+    20 installaties per minuut per beheerder toe (daarna 429)."""
+    url = "/api/v1/definitions/install"
+
+    def weiger(defn: Any, **kw: Any) -> None:
+        raise EngineError("definition_limit", "MOCK: compat weigert")
+
+    monkeypatch.setattr(U, "compat", weiger)
+    r = admin.post(url, json={"content": eigen_definitie("mso-proef-compat")})
+    assert r.status_code == 422 and r.json()["detail"] == {"reason": "compatibiliteit", "message": "definition_limit"}
+    assert U.MANAGER.store.get("mso-proef-compat") is None
+    monkeypatch.undo()
+
+    limiter.reset()
+    for _ in range(20):
+        assert admin.post(url, json={"content": eigen_definitie()}).status_code == 200
+    r = admin.post(url, json={"content": eigen_definitie()})
+    assert r.status_code == 429 and "Te veel installaties" in r.json()["detail"], r.text
+    limiter.reset()
 
 
 # ------------------------------------------------------------------ 3. ontdekking: zes open torrentbronnen
@@ -299,12 +443,18 @@ def test_zoeken_en_torznab_feed_met_alleen_native_torrentbronnen(admin: Any, cli
 
     res = search(admin, q="Frieren", category="tv-anime")
     uitslag = bronnen(res)
-    assert res["items"] and uitslag["direct:nyaa-si"] == "ok" and uitslag["direct:subsplease"] == "ok", uitslag
+    assert res["items"] and uitslag["direct:nyaa-si"] == "ok", uitslag
+    assert uitslag["direct:subsplease"] == "skipped_scope", "SubsPlease is alleen een lijst: geen loze tekstvraag"
     assert all(i["protocol"] == "torrent" for i in res["items"])
     res = search(admin, q="The Expanse", category="tv")  # gewoon bereik: de anime-bronnen doen niet mee
     uitslag = bronnen(res)
-    assert res["items"] and uitslag["direct:eztv"] == "ok" and uitslag["direct:nyaa-si"] == "skipped_scope", uitslag
+    assert uitslag["direct:nyaa-si"] == "skipped_scope", uitslag
+    assert uitslag["direct:eztv"] == "skipped_scope", "EZTV zoekt alleen op IMDb-nummer"
     assert uitslag["direct:rss-proef"] == "skipped_scope", "een RSS-feed zoekt niet op tekst"
+    voor = len(bron.seen)
+    res = search(admin, q="The Expanse", imdb="tt3230854", category="tv")
+    assert bronnen(res)["direct:eztv"] == "ok" and "The Expanse S02E05 1080p WEB h264-MOCK" in titels_uit(res)
+    assert any(s.startswith("eztvx.to/api/get-torrents?") and "imdb_id=3230854" in s for s in bron.seen[voor:])
 
     key = feed_sleutel(admin)
     lijst = titels(client.get("/torznab/api", params={"t": "search", "apikey": key}))
@@ -314,6 +464,10 @@ def test_zoeken_en_torznab_feed_met_alleen_native_torrentbronnen(admin: Any, cli
     assert zoek and any("Frieren" in t for t in zoek)
     film = titels(client.get("/torznab/api", params={"t": "movie", "q": "Dune", "apikey": key}))
     assert any("Dune" in t for t in film)
+
+
+def titels_uit(res: dict[str, Any]) -> list[str]:
+    return [i["title"] for i in res["items"]]
 
 
 def test_readiness_rss_volgt_de_veldtoewijzing(db: Any) -> None:
@@ -344,15 +498,22 @@ def test_migratie_herkent_open_torrentbronnen_uit_de_catalogus(admin: Any, db: A
         {"id": 8, "name": "AnimeTosho", "implementation": "Cardigann", "definitionName": "animetosho",
          "protocol": "torrent", "privacy": "public", "enable": True, "priority": 25, "tags": [1],
          "indexerUrls": ["https://animetosho.org"], "fields": []},
+        {"id": 9, "name": "TorrentsCSV", "implementation": "Cardigann", "definitionName": "torrentscsv",
+         "protocol": "torrent", "privacy": "public", "enable": True, "priority": 25, "tags": [],
+         "indexerUrls": ["https://torrents-csv.com"], "fields": []},
+        {"id": 10, "name": "SubsPlease", "implementation": "Cardigann", "definitionName": "subsplease",
+         "protocol": "torrent", "privacy": "public", "enable": True, "priority": 25, "tags": [1],
+         "indexerUrls": ["https://subsplease.org"], "fields": []},
     ]
     run = begin(admin)
     tot(admin, run, 5)
     over = {p["name"]: p for p in admin.get(f"{MIGRATIE}/{run}/preview").json()["overdraagbaar"]}
-    assert {"Nyaa", "EZTV", "YTS", "AnimeTosho"} <= set(over), over
+    assert {"Nyaa", "EZTV", "YTS", "AnimeTosho", "TorrentsCSV", "SubsPlease"} <= set(over), over
     assert (over["Nyaa"]["adapter"], over["Nyaa"]["definition_id"], over["Nyaa"]["url"]) == (
         "definition", "nyaa-si", "https://nyaa.si")
     assert (over["AnimeTosho"]["adapter"], over["AnimeTosho"]["kind"]) == ("torznab", "torznab")
-    for naam, def_id in (("Nyaa", "nyaa-si"), ("EZTV", "eztv-api"), ("YTS", "yts-api")):
+    for naam, def_id in (("Nyaa", "nyaa-si"), ("EZTV", "eztv-api"), ("YTS", "yts-api"),
+                         ("TorrentsCSV", "torrents-csv"), ("SubsPlease", "subsplease-rss")):
         rij = registry.get_row(over[naam]["slug"])
         assert rij is not None and registry.adapter_of(rij) == "definition" and rij["kind"] == "torznab", naam
         assert registry.public_view(rij).get("definition_id") == def_id, naam
@@ -403,3 +564,34 @@ def test_activeren_vraagt_een_gekoppelde_qbittorrent(admin: Any, db: Any, manage
     assert r.status_code == 200, r.text
     rij = registry.get_row("nyaa-si")
     assert rij["enabled"] and registry.adapter_of(rij) == "definition"
+
+
+def test_activeren_overschrijft_nooit_een_eigen_indexer_en_lekt_geen_sleutel(admin: Any, db: Any, manage_mode: None,
+                                                                              bron: Bronnen) -> None:
+    """MOCK. Reproductie van de review: een ronde zonder qBittorrent, daarna maakt de beheerder zelf een K7-indexer
+    ``animetosho`` met eigen adres en geheime sleutel. Kiezen of activeren van de catalogusregel ``animetosho`` geeft
+    409 en laat die rij en sleutel ongemoeid; de sleutel gaat nooit naar ``feed.animetosho.org``."""
+    workflow.run("torrentproef")  # zonder qBittorrent: niets aangemaakt, de regel is niet als dubbel gemarkeerd
+    assert catalog.entry("animetosho", db)["duplicate_of"] is None
+    registry.save({"kind": "torznab", "label": "Eigen proxy", "url": "https://proxy.eigen.example", "enabled": True,
+                   "access_class": "K7", "scopes": ["anime"]}, slug="animetosho", api_key="GEHEIM-SLEUTEL-123")
+    voor = registry.get_row("animetosho")
+    db.execute("UPDATE connectors SET enabled=true, url='http://localhost' WHERE id='qbittorrent'")
+
+    for actie in ("activate", "choose"):
+        r = admin.post(f"/api/v1/discovery/entries/animetosho/{actie}")
+        assert r.status_code == 409 and "direct:animetosho" in r.json()["detail"], (actie, r.text)
+        assert registry.get_row("animetosho") == voor, actie
+    assert get_vault().get(registry.vault_name("animetosho")) == "GEHEIM-SLEUTEL-123"
+    e = catalog.entry("animetosho", db)
+    assert (e["direct_slug"], e["approved"]) == (None, False), "een geweigerde keuze legt ook niets vast"
+
+    hooks = workflow.Hooks(probe=lambda e: proef_via_engine(registry.get_row(e["direct_slug"])))
+    workflow.run("torrentproef", hooks)  # de ronde ziet de eigen indexer als dubbel en raakt haar niet
+    assert registry.get_row("animetosho")["url"] == "https://proxy.eigen.example"
+    assert catalog.entry("animetosho", db)["duplicate_of"] == "direct:animetosho"
+    assert not any(s.startswith(ANIMETOSHO) for s in bron.seen), bron.seen
+    assert not any("GEHEIM" in s for s in bron.seen if not s.startswith("proxy.eigen.example"))
+    with pytest.raises(ValueError, match="niet overschreven"):  # ook _create zelf overschrijft nooit
+        workflow._create(catalog.entry("animetosho", db))
+    assert registry.get_row("animetosho") == voor

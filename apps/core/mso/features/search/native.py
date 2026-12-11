@@ -75,10 +75,11 @@ def _cats(query: SearchQuery) -> tuple[int, ...]:
     return tuple(query.newznab_cats or (C.newznab_for(query.media_category) if query.media_category else ()))
 
 
-_LEARNED: dict[tuple[str, str], tuple[tuple[str, ...], tuple[str, ...]]] = {}
+_Learned = tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...] | None]
+_LEARNED: dict[tuple[str, str], _Learned] = {}
 
 
-def _learn_caps(row: dict[str, Any], adapter: Any, ctx: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def _learn_caps(row: dict[str, Any], adapter: Any, ctx: Any) -> _Learned:
     """Zoekvormen en id's van een indexer zonder bewaarde capabilities: zonder dat weet de planner niet welke id's
     en zoekvormen de bron kent en slaat hij een vraag op alleen een id over. Eén verzoek via de eigen adapter, en
     alleen bij een vraag met een id of met tvsearch/movie (het telt mee in de limiet van de bron).
@@ -90,10 +91,10 @@ def _learn_caps(row: dict[str, Any], adapter: Any, ctx: Any) -> tuple[tuple[str,
     if key not in _LEARNED and adapter is not None:
         try:
             caps = adapter.capabilities(ctx)
-            _LEARNED[key] = (tuple(caps.search_modes), tuple(sorted(caps.id_params)))
+            _LEARNED[key] = (tuple(caps.search_modes), tuple(sorted(caps.id_params)), caps.text_modes)
         except Exception:  # onbekend blijft onbekend: de zoekvraag zelf benoemt de fout van de bron
-            return tuple(_MODES.values()), ()
-    return _LEARNED.get(key, (tuple(_MODES.values()), ()))
+            return tuple(_MODES.values()), (), None
+    return _LEARNED.get(key, (tuple(_MODES.values()), (), None))
 
 
 def indexer(row: dict[str, Any], *, learn: bool = False, hint: dict[str, Any] | None = None) -> Indexer:
@@ -102,17 +103,19 @@ def indexer(row: dict[str, Any], *, learn: bool = False, hint: dict[str, Any] | 
     searching = (row.get("caps") or {}).get("searching") or {}
     modes = tuple(m for k, m in _MODES.items() if (searching.get(k) or {}).get("available")) or tuple(_MODES.values())
     ids = tuple(sorted({p for v in searching.values() for p in v.get("params") or [] if p.endswith("id")}))
+    texts: tuple[str, ...] | None = None
     # een RSS-feed of definitie kent haar zoekvormen zonder verzoek: zo vraagt de planner een feed nooit om tekst
     # (overgeslagen als skipped_scope) en een definitie alleen in de vormen die zij declareert
     if not searching and (learn or (row.get("adapter") or row["kind"]) in ("rss", "definition")):
-        modes, ids = _learn_caps(row, adapter, ctx)
+        modes, ids, texts = _learn_caps(row, adapter, ctx)
     protocol = _protocol(row)
     return Indexer(
         source_id=ctx.source_id, label=row["label"], protocol=protocol,
         run=sources.adapter_run(adapter, ctx) if adapter else sources._unavailable,
         unusable="" if adapter else f"Geen bruikbare adapter '{row.get('adapter') or row['kind']}' voor deze indexer",
         upstream=sources.upstream(row["url"], row.get("api_path") or ""), id_params=ids, search_modes=modes,
-        scopes=tuple(row["scopes"] or ()), limits=ctx.limits, timeout_s=timeout, enabled=bool(row["enabled"]),
+        text_modes=texts, scopes=tuple(row["scopes"] or ()), limits=ctx.limits, timeout_s=timeout,
+        enabled=bool(row["enabled"]),
         free=is_free_source("torrent_indexer" if protocol == "torrent" else "nzb_indexer", row["private"]),
         via_engine=True, **sources.hint_fields(hint))
 

@@ -65,6 +65,7 @@ class Indexer:
     upstream: str = ""                         # genormaliseerd basisadres: hooguit één verzoek per bovenstroomse bron
     id_params: tuple[str, ...] = ()            # imdbid, tmdbid, tvdbid (capabilities)
     search_modes: tuple[str, ...] = ("search", "tvsearch", "movie")
+    text_modes: tuple[str, ...] | None = None  # vormen die een zoekterm meesturen (None = alle search_modes)
     scopes: tuple[str, ...] = ("normal", "anime")
     free: bool = False
     limits: RateSpec = field(default_factory=RateSpec)

@@ -12,7 +12,6 @@ overschreven."""
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 REGISTER = "meegeleverd"
@@ -90,7 +89,7 @@ caps:
   categorymappings:
     - {id: anime, cat: 5070, desc: Anime}
   modes:
-    tv-search: [q]
+    tv-search: []
 search:
   paths:
     - path: /rss/
@@ -130,7 +129,7 @@ caps:
   categorymappings:
     - {id: tv, cat: 5000, desc: TV}
   modes:
-    tv-search: [q, imdbid]
+    tv-search: [imdbid]
 search:
   paths:
     - path: /api/get-torrents
@@ -277,8 +276,3 @@ def provenance() -> dict[str, Any]:
     return {"source": SOURCE, "version": "1", "retrieved": RETRIEVED, "license": LICENSE, "modified": False,
             "note": NOTE}
 
-
-def entries() -> list[dict[str, Any]]:
-    """De regels voor het overzicht: id, versie, SHA-256 van het bestand en herkomst."""
-    return [{"id": def_id, "version": version, "sha256": hashlib.sha256(text.encode()).hexdigest(),
-             "provenance": provenance()} for def_id, (version, text) in DEFINITIONS.items()]

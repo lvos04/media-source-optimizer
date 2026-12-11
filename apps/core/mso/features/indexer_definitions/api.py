@@ -122,6 +122,10 @@ def install(body: InstallBody, p: Principal = Depends(require("admin"))) -> dict
         raise HTTPException(429, detail=f"Te veel installaties; wacht {int(wait) + 1} s")
     if body.register == "meegeleverd":
         raise HTTPException(422, detail="Het register 'meegeleverd' is alleen voor de definities van MSO zelf")
+    if (updater.MANAGER.registers().get(body.register) or {}).get("url"):
+        # een handmatige installatie zou het volgnummer en de ids van een register op afstand verstoren
+        raise HTTPException(422, detail=f"Het register '{body.register}' wordt van afstand bijgewerkt; installeer "
+                                        "hier alleen in een eigen register")
     try:
         return updater.MANAGER.install(body.content.encode(), register=body.register, activate=body.activate,
                                        actor=p.actor)

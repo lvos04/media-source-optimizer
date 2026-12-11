@@ -23,7 +23,15 @@ simulatoren beproefd; niets op een echte NAS of met echte indexers gevalideerd.
 - **Prowlarr-migratie:** bekende open bronnen uit Prowlarr die geen Torznab gebruiken (bijvoorbeeld Nyaa, EZTV en
   YTS) worden herkend via de catalogus en als eigen indexer met de bijbehorende definitie overgenomen.
 - **RSS en zoeken:** een definitie en een RSS-feed tellen mee voor de RSS-lijst en de Torznab-feed; een feed wordt
-  nooit om een tekstzoekvraag gevraagd.
+  nooit om een tekstzoekvraag gevraagd. EZTV zoekt alleen op IMDb-nummer en SubsPlease is alleen een lijst: een
+  tekstzoekvraag slaat die twee over (`skipped_scope`) in plaats van een loze vraag te sturen.
+- **Veiligheid:** kiezen of activeren van een catalogusregel overschrijft nooit een bestaande indexer met dezelfde
+  naam (bijvoorbeeld een eigen indexer van de beheerder met sleutel): MSO controleert dat vlak vóór het aanmaken vers
+  in de database en geeft anders 409, zonder iets te wijzigen.
+- **Definitie installeren:** niet in een register dat van afstand wordt bijgewerkt (422); exact een versie die op
+  `vorige` of `ingetrokken` staat opnieuw installeren met activeren geeft 409 in plaats van een succes zonder effect.
+- **Indexer bewerken:** de dialoog stuurt adapter, definitie, klasse en veldtoewijzing alleen mee als ze gewijzigd
+  zijn; de indexerlijst toont de adapternaam in het Nederlands.
 - **Installatiemanifest en installatiedocs** blijven op de gepubliceerde 1.7.1 met haar registerdigest tot de
   1.7.2-release haar digest in `digests.json` heeft vastgelegd.
 

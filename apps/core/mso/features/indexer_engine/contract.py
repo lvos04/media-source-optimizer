@@ -95,6 +95,7 @@ class Capabilities:
     limit_default: int = 100
     limit_max: int = 100
     rss: bool = False
+    text_modes: tuple[str, ...] | None = None      # zoekvormen die een zoekterm meesturen; None = alle search_modes
 
 
 @dataclass(frozen=True)

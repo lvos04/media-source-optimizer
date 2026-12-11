@@ -63,6 +63,10 @@ export interface CompareResult {
 }
 
 // ---------------------------------------------------------------- indexers
+/** Adapter of the indexer engine; `kind` stays the protocol family (torznab | newznab | spotweb). */
+export type AdapterName = "newznab" | "torznab" | "spotweb" | "rss" | "http_json" | "http_xml" | "html" | "definition";
+/** Access class a saved indexer can have (K8 = blocked, never saved). */
+export type AccessClass = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7";
 export interface DirectIndexer {
   slug: string; source_id: string; kind: "newznab" | "torznab" | "spotweb"; protocol: Protocol; label: string;
   url: string; api_path: string; enabled: boolean; scopes: Array<"normal" | "anime">; private: boolean;
@@ -70,6 +74,7 @@ export interface DirectIndexer {
   consecutive_failures: number; backoff_until: string | null; caps_checked_at: string | null;
   caps: { server: Record<string, string> | null; searching: Record<string, { available: boolean; params: string[] }> | null; limits: Record<string, number> | null; category_count: number };
   api_key: "ingesteld" | "leeg"; queries_today: number; created_at: string; updated_at: string;
+  adapter?: AdapterName; definition_id?: string | null; access_class?: AccessClass; mapping?: Record<string, unknown> | null;
 }
 
 export interface SourceStats {

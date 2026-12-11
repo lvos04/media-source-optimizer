@@ -142,7 +142,7 @@ function CatalogusTabel({ items, reload }: { items: CatalogEntry[]; reload: () =
 }
 
 /** Ontdekking en catalogus: stand van de laatste ronde, "Nu ontdekken" en de catalogus met toegangsklasse K1–K8. */
-export function CatalogusInhoud({ protocol }: { protocol: Protocol }) {
+export function CatalogusInhoud({ protocol, onChanged }: { protocol: Protocol; onChanged?: () => Promise<void> | void }) {
   const { t, num, relative } = useI18n();
   const { can } = useSession();
   const { run, pending } = useAction();
@@ -174,20 +174,20 @@ export function CatalogusInhoud({ protocol }: { protocol: Protocol }) {
       </div>
       <ResourceView resource={lijst} endpoint="GET /api/v1/discovery/catalog" compact isEmpty={(d) => d.items.length === 0}
         empty={<StateView kind="empty" compact title={t("ib.cat.leeg")} body={t("ib.cat.leegUitleg")} />}>
-        {(d) => <CatalogusTabel items={d.items} reload={lijst.reload} />}
+        {(d) => <CatalogusTabel items={d.items} reload={async () => { await Promise.all([lijst.reload(), onChanged?.()]); }} />}
       </ResourceView>
     </>
   );
 }
 
 /** Quarantaine: bronnen die MSO uit voorzorg heeft stilgezet, met de reden en een knop om terug te zetten. */
-export function QuarantaineInhoud({ protocol }: { protocol: Protocol }) {
+export function QuarantaineInhoud({ protocol, onChanged }: { protocol: Protocol; onChanged?: () => Promise<void> | void }) {
   const { t } = useI18n();
   const lijst = useResource<CatalogList>("/discovery/catalog", { protocol, lifecycle: "quarantaine" });
   return (
     <ResourceView resource={lijst} endpoint="GET /api/v1/discovery/catalog" compact isEmpty={(d) => d.items.length === 0}
       empty={<StateView kind="empty" compact title={t("ib.quarantaine.leeg")} />}>
-      {(d) => <CatalogusTabel items={d.items} reload={lijst.reload} />}
+      {(d) => <CatalogusTabel items={d.items} reload={async () => { await Promise.all([lijst.reload(), onChanged?.()]); }} />}
     </ResourceView>
   );
 }

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+import logging
 import re
 import threading
 from collections.abc import Callable
@@ -35,6 +37,7 @@ from mso.features.indexer_engine import fetch as fetchlayer
 from mso.features.indexer_engine.contract import SearchQuery
 from mso.features.indexer_engine.errors import EngineError, classify
 
+LOGGER = logging.getLogger(__name__)
 STATES = ("staged", "canary", "actief", "vorige", "quarantaine", "ingetrokken")
 CANARY_HOURS = 24
 WATCH_HOURS = 72          # zo lang na activeren wordt de nieuwe versie met de vorige vergeleken
@@ -579,12 +582,91 @@ class UpdateManager:
     def view(self, record: dict[str, Any], *, content: bool = False) -> dict[str, Any]:
         versions = [{k: v for k, v in version.items() if content or k != "content"}
                     for version in sorted(record["versions"], key=lambda v: v["version"], reverse=True)]
+        active = self._in(record, "actief")
+        # metadata uit de actieve versie, anders de nieuwste die nog door de keuring komt (voor de keuzelijst)
+        defn = next((d for d in (self._compile(v) for v in ([active] if active else []) + sorted(
+            record["versions"], key=lambda v: v["version"], reverse=True)) if d is not None), None)
         return {"id": record["id"], "register": record["register"], "trust": record.get("trust", ""),
                 "confirmed_at": record.get("confirmed_at"), "versions": versions, "stale": self.stale(record),
-                "changelog": record["changelog"]}
+                "changelog": record["changelog"], "label": defn.name if defn else record["id"],
+                "protocol": defn.protocol if defn else None, "links": list(defn.links) if defn else [],
+                "active_version": active["version"] if active else None,
+                "login_method": defn.login[0] if defn and defn.login else None}
 
     def overview(self) -> list[dict[str, Any]]:
         return [self.view(record) for record in self.store.all()]
+
+    # -------------------------------------------------------------- één definitie of de meegeleverde set
+    def _manifest(self, register: str, todo: dict[str, tuple[int, bytes, dict[str, Any]]]) -> bytes:
+        """Een overzicht voor ``register`` met de nieuwe bestanden uit ``todo`` (id → versie, inhoud, herkomst) en
+        elke andere bekende definitie van dat register ongewijzigd (een ontbrekende regel weigert de ronde)."""
+        lines = {r["id"]: {"id": r["id"], "version": max(v["version"] for v in r["versions"]),
+                           "sha256": max(r["versions"], key=lambda v: v["version"])["sha256"]}
+                 for r in self.store.all() if r["register"] == register and r["versions"]}
+        for def_id, (version, content, prov) in todo.items():
+            lines[def_id] = {"id": def_id, "version": version, "sha256": _sha(content), "provenance": prov}
+        serial = int(self.store.meta()["registers"].get(register, {}).get("serial", 0)) + 1
+        return json.dumps({"register": register, "serial": serial, "definitions": list(lines.values())},
+                          sort_keys=True).encode()
+
+    def _to_active(self, def_id: str, number: int, actor: str) -> None:
+        """``staged → canary → actief`` voor een versie die een beheerder (of de meegeleverde set) zelf inzet."""
+        record, version = self._pick(def_id, number)
+        if version["state"] == "staged":
+            self.promote(def_id, number, actor)
+            record, version = self._pick(def_id, number)
+        if version["state"] == "canary":
+            self.promote(def_id, number, actor)
+
+    def install(self, content: bytes, *, register: str = "beheerder", activate: bool = True,
+                actor: str = "systeem", provenance: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Eén definitie door de normale ronde: keuring (``parser.parse`` + ``compat``), SHA-256, een overzicht met
+        het volgende volgnummer en de volgende versie voor dit id, quarantaine bij een verdachte wijziging en de
+        auditregels van ``run_round``. ``DefinitionRejected``/``EngineError`` bij een weigering vooraf;
+        ``RoundRejected`` als de ronde niet doorgaat."""
+        with self._lock:
+            defn = parser.parse(content)
+            compat(defn)
+            record = self.store.get(defn.id)
+            if record is not None and record["register"] != register:
+                raise PermissionError(f"Definitie {defn.id} hoort bij register {record['register']}")
+            same = next((v for v in (record or {"versions": []})["versions"] if v["sha256"] == defn.sha256), None)
+            number = same["version"] if same else 1 + max((v["version"] for v in (record or {"versions": []})[
+                "versions"]), default=0)
+            if same is None:
+                prov = provenance or {"source": f"ingevoerd door {actor}"[:200], "version": str(number),
+                                      "retrieved": self._clock().date().isoformat(), "license": "GPL-3.0-only",
+                                      "modified": False, "note": "door een beheerder aangeleverd via de API"}
+                manifest = self._manifest(register, {defn.id: (number, content, prov)})
+                self.run_round(register, manifest, _sha(manifest), lambda e: content, trust="beheerder",
+                               actor=actor)
+            if activate:
+                self._to_active(defn.id, number, actor)
+            _, version = self._pick(defn.id, number)
+            return {"id": defn.id, "version": number, "state": version["state"], "sha256": defn.sha256,
+                    "protocol": defn.protocol, "label": defn.name, "links": list(defn.links)}
+
+    def ensure_bundled(self, actor: str = "mso") -> list[str]:
+        """Laad de meegeleverde definities die nog ontbreken (of een nieuwere meegeleverde versie) als ``actief``
+        onder het register ``meegeleverd``. Idempotent. Een id van een ander register, een nieuwere bekende versie
+        of een versie die een beheerder terugdraaide of in quarantaine zette wordt nooit overschreven."""
+        from mso.features.indexer_definitions import bundled  # laat: alleen gegevens
+
+        with self._lock:
+            todo: dict[str, tuple[int, bytes, dict[str, Any]]] = {}
+            for def_id, (version, text) in bundled.DEFINITIONS.items():
+                record = self.store.get(def_id)
+                if record is None or (record["register"] == bundled.REGISTER and version > max(
+                        (v["version"] for v in record["versions"]), default=0)):
+                    todo[def_id] = (version, text.encode(), bundled.provenance())
+            if not todo:
+                return []
+            manifest = self._manifest(bundled.REGISTER, todo)
+            report = self.run_round(bundled.REGISTER, manifest, _sha(manifest), lambda e: todo[e.id][1],
+                                    trust=bundled.REGISTER, actor=actor)
+            for def_id in report["staged"]:
+                self._to_active(def_id, todo[def_id][0], actor)
+            return list(report["staged"])
 
     # -------------------------------------------------------------- goedgekeurde registers
     def registers(self) -> dict[str, Any]:
@@ -644,3 +726,13 @@ class UpdateManager:
 
 
 MANAGER = UpdateManager()
+
+
+def ensure_bundled(manager: UpdateManager | None = None) -> list[str]:
+    """De meegeleverde definities aanwezig en actief (zie ``UpdateManager.ensure_bundled``). Geeft de ids die nu
+    zijn geladen; een fout laat het opstarten of de ontdekkingsronde nooit vallen."""
+    try:
+        return (manager or MANAGER).ensure_bundled()
+    except Exception as exc:  # zonder meegeleverde definities werkt de rest gewoon door
+        LOGGER.warning("meegeleverde definities niet geladen: %s", type(exc).__name__)
+        return []

@@ -37,6 +37,14 @@ class RoundBody(BaseModel):
     files: dict[str, str] = Field(default_factory=dict, max_length=updater.MAX_ENTRIES)
 
 
+class InstallBody(BaseModel):
+    """Eén definitie (YAML) die een beheerder zelf aanlevert; zij loopt door de normale, veilige ronde."""
+
+    content: str = Field(min_length=1, max_length=parser.MAX_BYTES)
+    register: str = Field("beheerder", pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    activate: bool = True
+
+
 class RegisterBody(BaseModel):
     url: str = Field(min_length=9, max_length=300)
     pin: str = Field("", pattern=r"^([0-9a-f]{64})?$")
@@ -102,6 +110,29 @@ def run_round(body: RoundBody, p: Principal = Depends(require("admin"))) -> dict
                                          lambda entry: files[entry.id], trust="beheerder", actor=p.actor)
     except updater.RoundRejected as exc:
         raise HTTPException(422, detail={"reason": exc.reason, "message": str(exc)}) from exc
+
+
+@router.post("/install")
+def install(body: InstallBody, p: Principal = Depends(require("admin"))) -> dict[str, Any]:
+    """Keur en installeer één definitie: ``parser.parse`` + ``compat``, SHA-256, een overzicht met het volgende
+    volgnummer en de volgende versie, en ``run_round`` (quarantaine bij een verdachte wijziging, auditregels). Met
+    ``activate`` gaat een goedgekeurde versie door naar ``actief``."""
+    ok, wait = limiter.hit("definitions.install", p.actor, 20, 60)
+    if not ok:
+        raise HTTPException(429, detail=f"Te veel installaties; wacht {int(wait) + 1} s")
+    if body.register == "meegeleverd":
+        raise HTTPException(422, detail="Het register 'meegeleverd' is alleen voor de definities van MSO zelf")
+    try:
+        return updater.MANAGER.install(body.content.encode(), register=body.register, activate=body.activate,
+                                       actor=p.actor)
+    except parser.DefinitionRejected as exc:
+        raise HTTPException(422, detail={"reason": exc.reason, "message": str(exc)}) from exc
+    except updater.EngineError as exc:
+        raise HTTPException(422, detail={"reason": "compatibiliteit", "message": exc.status}) from exc
+    except updater.RoundRejected as exc:
+        raise HTTPException(422, detail={"reason": exc.reason, "message": str(exc)}) from exc
+    except PermissionError as exc:
+        raise HTTPException(409, detail=str(exc)) from exc
 
 
 @router.put("/registers/{name}")

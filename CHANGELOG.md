@@ -2,6 +2,31 @@
 
 Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies staan in `docs/MIGRATION.md`.
 
+## [1.7.2] — in voorbereiding
+
+### Zelfstandige torrent-indexers zonder Prowlarr
+Open torrentbronnen werken nu volledig binnen MSO, zonder Prowlarr of een andere tussenlaag. Alleen tegen
+simulatoren beproefd; niets op een echte NAS of met echte indexers gevalideerd.
+
+- **Vijf ingebouwde definities** (Nyaa, SubsPlease, EZTV, Torrents-CSV en YTS) zijn eigen werk van MSO (clean-room,
+  GPL-3.0-only) en worden onder het register `meegeleverd` gekeurd en actief gezet, met herkomstregel en SHA-256 per
+  bestand. API en worker laden ze bij het opstarten onder dezelfde databaselock (idempotent), zodat ze ook in de
+  losse API-container direct zichtbaar zijn. Een definitie van een beheerder of een nieuwere versie wordt nooit
+  overschreven. Een API die alleen een infohash geeft, levert een standaard-magnetlink.
+- **Zes open torrentbronnen in de catalogus** (AnimeTosho via Torznab en de vijf definities): de ontdekkingsronde
+  maakt ze met adapter en definitie aan, beproeft ze via de eigen engine en zet ze actief. Kiezen of activeren door
+  een beheerder maakt de indexer direct aan, maar alleen als qBittorrent gekoppeld is.
+- **Web-UI:** de indexerdialoog kent naast Torznab nu ook een definitie, RSS, JSON, XML en HTML met veldtoewijzing,
+  en de knop *Testen* werkt met de niet-opgeslagen inrichting. Op de beheerpagina is een eigen definitie (YAML)
+  te plakken of in te lezen, droog te keuren (`POST /api/v1/definitions/validate`) en te installeren
+  (`POST /api/v1/definitions/install`); een verdachte wijziging gaat in quarantaine.
+- **Prowlarr-migratie:** bekende open bronnen uit Prowlarr die geen Torznab gebruiken (bijvoorbeeld Nyaa, EZTV en
+  YTS) worden herkend via de catalogus en als eigen indexer met de bijbehorende definitie overgenomen.
+- **RSS en zoeken:** een definitie en een RSS-feed tellen mee voor de RSS-lijst en de Torznab-feed; een feed wordt
+  nooit om een tekstzoekvraag gevraagd.
+- **Installatiemanifest en installatiedocs** blijven op de gepubliceerde 1.7.1 met haar registerdigest tot de
+  1.7.2-release haar digest in `digests.json` heeft vastgelegd.
+
 ## [1.7.1] — 2026-12-11
 
 ### Herstel: webinterface start op een TrueNAS-dataset met overgeërfde ACL

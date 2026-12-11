@@ -160,6 +160,7 @@ export function IndexerTable({ items, protocol, reload }: { items: IndexerSource
                   <div className="cell-title">{s.label}</div>
                   <div className="cell-sub row wrap" style={{ gap: 4 }}>
                     <StatusChip tone="neutral" icon={null} outline>{t(originKey)}</StatusChip>
+                    {s.direct ? <StatusChip tone="neutral" icon={null} outline>{s.direct.adapter ?? s.direct.kind}{s.direct.definition_id ? ` · ${s.direct.definition_id}` : ""}</StatusChip> : null}
                     {s.private ? <StatusChip tone="info" icon={Lock}>{t("idx.private")}</StatusChip> : null}
                     <span className="mono">{s.id}</span>
                   </div>

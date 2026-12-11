@@ -121,12 +121,36 @@ De tabellen hierboven zijn het ontwerp uit fase 0. Werkelijke stand, alleen tege
 | Adapter | Gebouwd | Te koppelen via `registry.save` en de indexer-API | Beperking |
 |---|---|---|---|
 | `newznab`, `torznab`, `spotweb` | ja | ja (via `kind`) | — |
-| `rss` | ja | ja (`adapter: rss`) | geen scherm in de web-UI |
-| `http_json`, `http_xml`, `html` | ja | ja, met veldtoewijzing (`mapping`) | geen scherm; een inloggeheim is via dit pad niet in te stellen |
-| `definition` | ja | ja, met een `definition_id` dat een actieve definitie heeft | geen scherm; inloggeheim alleen als het veld `apikey` volstaat |
+| `rss` | ja | ja (`adapter: rss`) | zoekt niet op tekst (bij een tekstvraag `skipped_scope`); levert wel de RSS-lijst |
+| `http_json`, `http_xml`, `html` | ja | ja, met veldtoewijzing (`mapping`) | een inloggeheim is via dit pad niet in te stellen; telt alleen mee voor de RSS-lijst met `mapping.rss: true` |
+| `definition` | ja | ja, met een `definition_id` dat een actieve definitie heeft | inloggeheim alleen als het veld `apikey` volstaat |
 
-De ontdekking maakt zelf alleen Newznab-achtige bronnen aan; andere adapters uit de catalogus vragen een handmatige
-koppeling. Testbewijs: `apps/core/tests/unit/test_indexer_access_class.py`.
+**Torrent zonder Prowlarr (MSO 1.7.2, 11 dec 2026 — Bezig):**
+
+- **Meegeleverde definities** (`apps/core/mso/features/indexer_definitions/bundled.py`, eigen werk, clean-room,
+  GPL-3.0-only, SHA-256 per bestand): `nyaa-si`, `subsplease-rss`, `eztv-api`, `torrents-csv`, `yts-api`. Ze laden
+  onder het register `meegeleverd` bij de start van de werker en bij elke ontdekkingsronde (`updater.ensure_bundled`,
+  idempotent; een definitie van een ander register wordt nooit overschreven). Ze doorlopen dezelfde keuring
+  (`parser.parse` + `compat`). Geen van deze bronnen vraagt een account, sleutel, challenge of CAPTCHA; K8 blijft
+  geweigerd.
+- **Definitie-adapter:** `rss` (vraag zonder term, `rss=True` in de capabilities), een magnet uit de infohash als de
+  bron geen link geeft, en een gezondheidsproef die bij nul resultaten niet faalt.
+- **Ontdekking:** de catalogus heeft naast de voorbeeldregels zes echte K1-torrentbronnen: `animetosho` (Torznab),
+  `nyaa-si`, `subsplease`, `eztv`, `torrents-csv`, `yts` (adapter `definition`). Een regel kan `definition_id` of een
+  veldtoewijzing (`mapping`) dragen (opgeslagen in `access`, geen migratie). De ontdekking maakt elke adapter aan
+  (`kind` = protocolfamilie, `adapter` = engine) en zet hem via de proef op actief; `choose`/`activate` maken de
+  indexer direct aan als de proef mag.
+- **Beheer-API:** `POST /api/v1/definitions/install` (beheerder) installeert één definitie via de normale ronde
+  (keuring, SHA-256, overzicht, quarantaine, audit) en zet haar op actief. `GET /api/v1/definitions` toont per
+  definitie `label`, `protocol`, `links`, `active_version`, `login_method`. `POST /api/v1/indexers/direct/test`
+  neemt `adapter`, `definition_id`, `mapping` en `access_class` mee.
+- **Overstap:** de assistent zet Cardigann-indexers met een catalogustegenhanger (`nyaasi`, `torrentscsv`, `eztv`,
+  `yts`, `subsplease`, `animetosho`) om naar de native definitie of Torznab; het adres komt uit de catalogus, er
+  wordt niets uit Prowlarr overgenomen.
+
+Testbewijs (alles mock): `apps/core/tests/unit/test_indexer_access_class.py`,
+`apps/core/tests/unit/test_torrent_without_prowlarr.py`. NIET GEVALIDEERD: de vorm van de echte feeds en API's van
+deze bronnen; die kan wijzigen en is alleen tegen zelfgeschreven nepantwoorden beproefd.
 
 ## 4. Samenvatting van het gat
 

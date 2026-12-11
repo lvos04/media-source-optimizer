@@ -35,7 +35,7 @@ from test_prowlarr_migration_flow import (  # noqa: F401  (``prowlarr`` is de MO
 from mso import backups
 from mso import settings_registry as sr
 from mso.app import init_runtime
-from mso.features.discovery import catalog, workflow
+from mso.features.discovery import bundled, catalog, workflow
 from mso.features.indexer_definitions import updater as U
 from mso.features.indexer_engine import contract as C
 from mso.features.indexer_engine import health
@@ -53,6 +53,13 @@ from mso.vault import get_vault
 HERKOMST = {"source": "eigen/ketenproef (MOCK)", "version": "1", "retrieved": "2026-12-09",
             "license": "GPL-3.0-only", "sha256": "c" * 64, "modified": False}
 NZB, TOR = "open-nzb", "open-tor"
+
+
+@pytest.fixture(autouse=True)
+def alleen_voorbeelden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deze proeven gaan over de voorbeeldcatalogus en tellen haar regels; de echte open torrentbronnen uit
+    ``bundled.OPEN_TORRENTS`` hebben hun eigen proef (``test_torrent_without_prowlarr.py``)."""
+    monkeypatch.setattr(catalog, "BUNDLED", {**catalog.BUNDLED, "entries": bundled.EXAMPLES})
 
 
 class Sims:

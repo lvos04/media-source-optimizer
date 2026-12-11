@@ -300,6 +300,11 @@ class AdhocTest(BaseModel):
     api_path: str = Field("/api", max_length=200, pattern=r"^/[A-Za-z0-9/_.\-]*(\?[A-Za-z0-9=&_\-]*)?$")
     api_key: str | None = Field(None, max_length=200)
     slug: str | None = Field(None, pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")  # use the stored key of this indexer
+    # dezelfde inrichting als bij opslaan, zodat de knop 'Testen' voor elke adapter werkt vóór het opslaan
+    adapter: AdapterName | None = None
+    definition_id: str | None = Field(None, min_length=1, max_length=80)
+    mapping: dict[str, Any] | None = None
+    access_class: SaveClass | None = None
 
 
 @router.post("/direct/test")
@@ -314,8 +319,10 @@ def direct_test_adhoc(body: AdhocTest, p: Principal = Depends(require("admin")))
         key = get_vault().get(registry.vault_name(body.slug))
     # de klasse van de opgeslagen indexer blijft gelden; een nieuwe handmatige invoer is een eigen dienst (K7),
     # net als bij het aanmaken
+    stored = registry.get_row(body.slug) if body.slug else None
     row = {
-        **((registry.get_row(body.slug) if body.slug else None) or {"access_class": "K7"}),
+        "access_class": "K7", "rate_per_min": int(S.get("indexers.default_rate_per_min", 30)), "daily_quota": 0,
+        **(stored or {}),
         "slug": body.slug or "test",
         "kind": body.kind,
         "url": url,
@@ -324,6 +331,15 @@ def direct_test_adhoc(body: AdhocTest, p: Principal = Depends(require("admin")))
         "private": False,
         "label": url,
     }
+    setup = {k: v for k, v in (("adapter", body.adapter), ("definition_id", body.definition_id),
+                               ("mapping", body.mapping), ("access_class", body.access_class)) if v is not None}
+    if setup:
+        try:  # dezelfde keuring als bij opslaan; er wordt niets opgeslagen
+            checked = registry.check_setup({**setup, "kind": body.kind}, stored)
+        except ValueError as exc:
+            raise HTTPException(422, detail=str(exc)) from None
+        row.update({k: v for k, v in setup.items() if k != "mapping"},
+                   caps={**(row.get("caps") or {}), **checked} if checked else row.get("caps"))
     res = registry.test(row, api_key=key or "")
     res.pop("caps", None)
     return res

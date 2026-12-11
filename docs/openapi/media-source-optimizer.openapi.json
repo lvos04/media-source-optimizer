@@ -53,6 +53,47 @@
    },
    "AdhocTest": {
     "properties": {
+     "access_class": {
+      "anyOf": [
+       {
+        "enum": [
+         "K1",
+         "K2",
+         "K3",
+         "K4",
+         "K5",
+         "K6",
+         "K7"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Access Class"
+     },
+     "adapter": {
+      "anyOf": [
+       {
+        "enum": [
+         "newznab",
+         "torznab",
+         "spotweb",
+         "rss",
+         "http_json",
+         "http_xml",
+         "html",
+         "definition"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Adapter"
+     },
      "api_key": {
       "anyOf": [
        {
@@ -72,6 +113,19 @@
       "title": "Api Path",
       "type": "string"
      },
+     "definition_id": {
+      "anyOf": [
+       {
+        "maxLength": 80,
+        "minLength": 1,
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Definition Id"
+     },
      "kind": {
       "enum": [
        "newznab",
@@ -80,6 +134,18 @@
       ],
       "title": "Kind",
       "type": "string"
+     },
+     "mapping": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mapping"
      },
      "slug": {
       "anyOf": [
@@ -4603,7 +4669,7 @@
  },
  "info": {
   "title": "Media Source Optimizer",
-  "version": "1.7.1"
+  "version": "1.7.2"
  },
  "openapi": "3.1.0",
  "paths": {

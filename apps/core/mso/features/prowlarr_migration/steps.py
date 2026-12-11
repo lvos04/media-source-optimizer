@@ -223,7 +223,11 @@ def step5(run: dict[str, Any], body: dict[str, Any], actor: str, db: Database) -
             raise HTTPException(409, detail=f"Er bestaat inmiddels een andere indexer met de naam '{p['slug']}'; "
                                             "draai de migratie terug en begin opnieuw")
         if row is None:
-            registry.save({"kind": p["kind"], "label": p["name"], "url": p["url"], "api_path": p["api_path"],
+            # adapter, definitie en veldtoewijzing uit de catalogus (geen: de Newznab/Torznab-vorm van Prowlarr)
+            setup = {"adapter": p.get("adapter"), "definition_id": p.get("definition_id"),
+                     "mapping": p.get("veldtoewijzing")}
+            registry.save({"kind": p["kind"], **{k: v for k, v in setup.items() if v},
+                           "label": p["name"], "url": p["url"], "api_path": p["api_path"],
                            "enabled": False, "scopes": p["scopes"], "private": p["private"],
                            "daily_quota": p["daily_quota"],
                            "access_class": p["access_class"]}, slug=p["slug"])  # klasse uit de inventaris (B2)

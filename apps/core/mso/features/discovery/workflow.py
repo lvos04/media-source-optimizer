@@ -220,8 +220,18 @@ def _may_promote(e: dict[str, Any], pref: str | None) -> bool:
     return False  # K5: geen actie; K6: verplichtingen zijn nog geen vergrendelde grens; K8: nooit
 
 
+def _create(e: dict[str, Any]) -> None:
+    """Stap 9: de directe indexer aanmaken in de stand proef, uit voor productiezoekvragen. Adapter, definitie en
+    veldtoewijzing gaan mee en worden door ``registry.save`` gekeurd (``ValueError`` bij een weigering)."""
+    registry.save({"kind": catalog.kind_for(e), "adapter": e["adapter"], **catalog.setup_of(e),
+                   "label": e["label"], "url": e["url"], "api_path": e["api_path"], "enabled": False,
+                   "scopes": list(e["scopes"]), "private": e["access_class"] in ("K5", "K6"),
+                   "daily_quota": int(e["access"].get("daily_quota") or 0),
+                   "access_class": e["access_class"]}, slug=e["id"])  # klasse uit de catalogusregel (B2)
+
+
 def _last_working(db: Database, e: dict[str, Any]) -> bool:
-    own = registry.source_id({"kind": e["adapter"], "slug": e["direct_slug"]})
+    own = registry.source_id({"kind": catalog.kind_for(e), "slug": e["direct_slug"]})
     return not db.scalar("SELECT count(*) FROM sources WHERE enabled AND kind = ANY(%s::text[]) AND id <> %s",
                          (SOURCE_KINDS[e["protocol"]], own))
 
@@ -266,19 +276,18 @@ def _process(db: Database, e: dict[str, Any], pref: str, auto: bool, hooks: Hook
             if (e["lifecycle"], e["reason"]) != ("wacht_op_jou", waiting_for):
                 _save(db, e, actor, lifecycle="wacht_op_jou", reason=waiting_for, duplicate_of=None)
             return
-        # shortcut: een catalogusregel draagt geen veldtoewijzing of definitie; alleen Newznab-achtige regels worden
-        # automatisch aangemaakt. De andere adapters zijn handmatig te koppelen (registry.save / de indexer-API).
-        blocked = (f"adapter {e['adapter']} is nog niet beschikbaar" if e["adapter"] not in registry.KIND_PROTOCOL
-                   else None if auto else "wacht op beheermodus (of pauze of noodrem actief)")
+        blocked = None if auto else "wacht op beheermodus (of pauze of noodrem actief)"
         if blocked:
             if e["reason"] != blocked:
                 _save(db, e, actor, reason=blocked, close=PROPOSAL_KINDS, close_status="afgehandeld")
             return
-        # stap 9: aanmaken in de stand proef, uit voor productiezoekvragen
-        registry.save({"kind": e["adapter"], "label": e["label"], "url": e["url"], "api_path": e["api_path"],
-                       "enabled": False, "scopes": list(e["scopes"]), "private": e["access_class"] in ("K5", "K6"),
-                       "daily_quota": int(e["access"].get("daily_quota") or 0),
-                       "access_class": e["access_class"]}, slug=e["id"])  # klasse uit de catalogusregel (B2)
+        try:  # stap 9
+            _create(e)
+        except ValueError as exc:  # bijv. een definitie die (nog) niet actief is: niets aangemaakt
+            refused = f"niet aan te maken: {exc}"[:300]
+            if e["reason"] != refused:
+                _save(db, e, actor, reason=refused)
+            return
         _save(db, e, actor, lifecycle="proef", reason="proefperiode gestart", direct_slug=e["id"],
               trial_until=_trial_end(), ok_probes=0, consecutive_failures=0, duplicate_of=None,
               close=PROPOSAL_KINDS, close_status="afgehandeld")
@@ -349,6 +358,9 @@ def run(trigger: str = "handmatig", hooks: Hooks | None = None, db: Database | N
     hooks = hooks or Hooks()
     run_id = db.scalar("INSERT INTO discovery_runs(trigger) VALUES (%s) RETURNING id", (trigger,))
     steps: Counter[str] = Counter()
+    from mso.features.indexer_definitions import updater  # laat: de definities kennen de ontdekking niet
+
+    updater.ensure_bundled()  # de definities achter de meegeleverde regels eerst (idempotent)
     if catalog.BUNDLED["entries"]:
         steps["1_geladen"] = catalog.load_bundled(db)["loaded"]
     pref = str(sr.get("indexers.onboarding_preference"))
@@ -402,7 +414,26 @@ def choose(catalog_id: str, actor: str, db: Database | None = None) -> dict[str,
     _save(db, e, actor, approved=True, close=("keuze_nodig", "voorwaarden", "betaling_overwegen"),
           close_status="afgehandeld")
     audit(actor, "discovery.choice", f"Gekozen voor {e['label']} ({e['access_class']})", target=e["id"])
+    if state.automation_allowed() and _creatable(e):  # anders maakt de volgende ronde haar aan
+        _start_trial(db, e, actor, "proefperiode gestart na keuze van een beheerder")
     return e
+
+
+def _creatable(e: dict[str, Any]) -> bool:
+    """Een beheerder kan deze regel nu zelf als indexer laten aanmaken (geen voorbeeld, nog geen indexer, en
+    niets meer nodig van de eigenaar)."""
+    return (not e["access"].get("example") and not e["direct_slug"] and not e["duplicate_of"] and e["present"]
+            and e["lifecycle"] in ("ontdekt", "wacht_op_jou") and _may_promote({**e, "approved": True}, None)
+            and _unsuitable(e) is None)  # stap 5 geldt ook voor een keuze: zonder downloader geen indexer
+
+
+def _start_trial(db: Database, e: dict[str, Any], actor: str, reason: str) -> None:
+    try:
+        _create(e)
+    except ValueError as exc:
+        raise HTTPException(409, detail=f"Deze bron is niet aan te maken: {exc}") from None
+    _save(db, e, actor, lifecycle="proef", reason=reason, direct_slug=e["id"], trial_until=_trial_end(),
+          ok_probes=0, consecutive_failures=0, duplicate_of=None, close=PROPOSAL_KINDS, close_status="afgehandeld")
 
 
 def set_secret(catalog_id: str, value: str, actor: str, db: Database | None = None) -> dict[str, Any]:
@@ -424,9 +455,15 @@ def activate(catalog_id: str, actor: str, db: Database | None = None) -> dict[st
     e = _get(db, catalog_id)
     _refuse(e, "K5", "K6")
     state.require_manage_mode()
-    if e["lifecycle"] != "proef" or not e["direct_slug"]:
-        raise HTTPException(409, detail="Alleen een bron in de stand proef kan worden geactiveerd")
+    if e["access"].get("example"):
+        raise HTTPException(409, detail="Een voorbeeldregel heeft geen bestaand adres en is niet te activeren")
     e["approved"] = True  # deze handeling ís de keuze
+    if _creatable(e):  # nog geen indexer: nu aanmaken (met adapter en definitie) en direct activeren
+        _start_trial(db, e, actor, "aangemaakt door een beheerder")
+    if e["lifecycle"] != "proef" or not e["direct_slug"]:
+        why = None if e["direct_slug"] else _unsuitable(e)
+        raise HTTPException(409, detail=f"Deze bron is nu niet aan te maken: {why}" if why
+                            else "Alleen een bron in de stand proef kan worden geactiveerd")
     if not _may_promote(e, None):
         raise HTTPException(409, detail="Voer eerst de sleutel in; zonder sleutel kan deze bron niet aan")
     _save(db, e, actor, lifecycle="actief", reason="geactiveerd door een beheerder", owner_disabled=False,

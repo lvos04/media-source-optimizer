@@ -49,7 +49,8 @@ def _view(e: dict[str, Any]) -> dict[str, Any]:
             "reason", "approved", "owner_disabled", "duplicate_of", "trial_until", "ok_probes",
             "consecutive_failures", "last_probe_at", "last_error")
     return {**{k: e[k] for k in keys}, "class_name": name, "class_meaning": meaning, "mso_may": allowed,
-            "indexer_cost": COST_KIND[e["access_class"]], "license": e["provenance"].get("license")}
+            "indexer_cost": COST_KIND[e["access_class"]], "license": e["provenance"].get("license"),
+            "definition_id": (e["access"] or {}).get("definition_id")}
 
 
 # ------------------------------------------------------------------ lezen (kijker)

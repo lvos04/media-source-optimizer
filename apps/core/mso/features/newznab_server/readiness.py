@@ -54,6 +54,14 @@ def _backend_active(b: Backend) -> bool:
     return True
 
 
+def _rss(row: dict[str, Any]) -> bool:
+    """Geeft deze directe indexer zonder zoekterm de nieuwste releases? Newznab/Torznab, Spotweb, RSS en een
+    definitie wel; een veldtoewijzing (http_json, http_xml, html) alleen als zij dat zelf zegt (``rss``)."""
+    if registry.adapter_of(row) in registry.MAPPED_ADAPTERS:
+        return bool((registry.mapping_of(row) or {}).get("rss"))
+    return True
+
+
 def endpoint_sources(kind: str) -> dict[str, Any]:
     """``{kind, protocol, ready, reason, sources:[{source_id,label,kind,rss}]}`` for 'newznab' | 'torznab'.
 
@@ -71,7 +79,7 @@ def endpoint_sources(kind: str) -> dict[str, Any]:
         if k not in allowed:
             excluded += 1
             continue
-        found.append({"source_id": registry.source_id(row), "label": row["label"], "kind": k, "rss": True})
+        found.append({"source_id": registry.source_id(row), "label": row["label"], "kind": k, "rss": _rss(row)})
     for b in list(BACKENDS.values()):
         if proto not in b.protocols or b.kind == "prowlarr" or not _backend_active(b):
             continue

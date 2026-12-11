@@ -4,15 +4,21 @@ wél en niet wordt overgenomen, en de preview die de eigenaar te zien krijgt vó
 from __future__ import annotations
 
 import ipaddress
+import re
 from typing import Any
 from urllib.parse import urlsplit
 
 from mso.db import Database
+from mso.features.discovery import catalog
 from mso.features.indexers import registry
 from mso.security import UnsafeTarget
 from mso.vault import get_vault
 
 DIRECT_KINDS = {"newznab": "newznab", "torznab": "torznab"}
+# Veelvoorkomende definitienamen in Prowlarr (zonder leestekens) → id in de catalogus van MSO. Alleen namen; er wordt
+# niets uit die definities overgenomen.
+CATALOG_ALIASES = {"nyaasi": "nyaa-si", "nyaa": "nyaa-si", "torrentscsv": "torrents-csv", "eztv": "eztv",
+                   "yts": "yts", "ytsmx": "yts", "subsplease": "subsplease", "animetosho": "animetosho"}
 GUIDE_APPLICATIONS = [
     "Open Prowlarr en ga naar Settings → Apps.",
     "Open elke application (Sonarr/Radarr) en zet 'Sync Level' op 'Disabled', of verwijder de application zelf.",
@@ -66,10 +72,12 @@ def _deviations(item: dict[str, Any]) -> list[str]:
 
 
 def _catalog_match(db: Database, item: dict[str, Any]) -> dict[str, Any] | None:
+    slug = registry.slugify(item["definition"] or item["name"])
+    alias = CATALOG_ALIASES.get(re.sub(r"[^a-z0-9]", "", (item["definition"] or item["name"]).lower()), slug)
     return db.fetchone(
-        "SELECT id, adapter, url, api_path, access_class, class_reason FROM indexer_catalog WHERE present AND "
-        "(id = %s OR lower(label) = lower(%s)) ORDER BY id LIMIT 1", (registry.slugify(item["definition"] or
-                                                                                         item["name"]), item["name"]))
+        "SELECT id, adapter, protocol, url, api_path, access, access_class, class_reason FROM indexer_catalog "
+        "WHERE present AND (id = %s OR id = %s OR lower(label) = lower(%s)) ORDER BY id = %s DESC, id LIMIT 1",
+        (alias, slug, item["name"], alias))
 
 
 def _decide(db: Database, item: dict[str, Any]) -> dict[str, Any]:
@@ -87,6 +95,7 @@ def _decide(db: Database, item: dict[str, Any]) -> dict[str, Any]:
         return no("blijft_achter", "Het adres in Prowlarr bevat een geheim; voeg deze indexer zelf toe in MSO.")
     kind, url, api_path, access_class = DIRECT_KINDS.get(item["implementation"].lower()), item["url"], \
         item["api_path"], None
+    setup: dict[str, Any] = {}
     if kind is None:
         match = _catalog_match(db, item)
         if match is None:
@@ -94,10 +103,13 @@ def _decide(db: Database, item: dict[str, Any]) -> dict[str, Any]:
                                        "een vertrouwde catalogus.")
         if match["access_class"] == "K8":
             return no("geweigerd", f"Geblokkeerd in de catalogus (K8): {match['class_reason']}", "K8")
-        if match["adapter"] not in registry.KIND_PROTOCOL:
-            return no("blijft_achter", f"De catalogus kent deze indexer, maar de adapter '{match['adapter']}' is nog "
-                                       "niet beschikbaar.", match["access_class"])
-        kind, url, api_path, access_class = match["adapter"], match["url"], match["api_path"], match["access_class"]
+        if match["protocol"] != item["protocol"]:
+            return no("blijft_achter", "De catalogusregel met deze naam hoort bij een ander protocol.")
+        kind, url, api_path, access_class = catalog.kind_for(match), match["url"], match["api_path"], \
+            match["access_class"]
+        # ``mapping`` is in het plan al de soort koppeling (direct, geweigerd, ...): de veldtoewijzing heet hier anders
+        setup = {"adapter": match["adapter"], **{"veldtoewijzing" if k == "mapping" else k: v
+                                                 for k, v in catalog.setup_of(match).items()}}
     if not url:
         return no("blijft_achter", "Prowlarr geeft geen bruikbaar adres voor deze indexer.")
     try:
@@ -105,7 +117,8 @@ def _decide(db: Database, item: dict[str, Any]) -> dict[str, Any]:
     except UnsafeTarget as exc:
         return no("blijft_achter", f"Adres geweigerd door de veiligheidscontrole: {exc}")
     return {"overdraagbaar": True, "mapping": "direct", "reden": "Native tegenhanger beschikbaar.", "kind": kind,
-            "url": url, "api_path": api_path, "access_class": access_class or _access_class({**item, "url": url})}
+            "url": url, "api_path": api_path, "access_class": access_class or _access_class({**item, "url": url}),
+            **setup}
 
 
 def build(inventory: dict[str, Any], db: Database) -> list[dict[str, Any]]:

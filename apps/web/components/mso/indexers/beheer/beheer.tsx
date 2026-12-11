@@ -96,7 +96,9 @@ function MediaGuardSyncInhoud({ prowlarrConfigured, viaProwlarr }: { prowlarrCon
  * Al het indexerbeheer op het NZB- en het torrentscherm: bovenaan de hoofdschakelaar, daaronder inklapbare secties
  * (stand onthouden per sectie) met "Alles inklappen/uitklappen", zodat lange lijsten niet eindeloos doorlopen.
  */
-export function IndexerBeheer({ protocol, items, prowlarrConfigured }: { protocol: Protocol; items: IndexerSource[]; prowlarrConfigured: boolean }) {
+export function IndexerBeheer({ protocol, items, prowlarrConfigured, onChanged }: {
+  protocol: Protocol; items: IndexerSource[]; prowlarrConfigured: boolean; onChanged?: () => Promise<void> | void;
+}) {
   const { t, num } = useI18n();
   const inbox = useResource<Inbox>("/indexer-autopilot/inbox", undefined, 60_000);
   const s = "span-12";
@@ -107,10 +109,10 @@ export function IndexerBeheer({ protocol, items, prowlarrConfigured }: { protoco
         <InklapbareSectie className={s} id="ib.inbox" icon={InboxIcon} defaultOpen title={t("ib.inbox.titel")} sub={t("ib.inbox.sub")} count={inbox.data ? num(inbox.data.count) : undefined}>
           <InboxInhoud inbox={inbox} />
         </InklapbareSectie>
-        <InklapbareSectie className={s} id="ib.catalogus" icon={BookOpen} title={t("ib.cat.titel")} sub={t("ib.cat.sub")}><CatalogusInhoud protocol={protocol} /></InklapbareSectie>
+        <InklapbareSectie className={s} id="ib.catalogus" icon={BookOpen} title={t("ib.cat.titel")} sub={t("ib.cat.sub")}><CatalogusInhoud protocol={protocol} onChanged={onChanged} /></InklapbareSectie>
         <InklapbareSectie className={s} id="ib.geconfigureerd" icon={ListChecks} title={t("ib.conf.titel")} sub={t("ib.conf.sub")} count={num(items.length)}><GeconfigureerdInhoud items={items} /></InklapbareSectie>
         <InklapbareSectie className={s} id="ib.prestaties" icon={Gauge} title={t("ib.score.titel")} sub={t("ib.score.sub")}><PrestatiesInhoud /></InklapbareSectie>
-        <InklapbareSectie className={s} id="ib.quarantaine" icon={ShieldAlert} title={t("ib.quarantaine.titel")} sub={t("ib.quarantaine.sub")}><QuarantaineInhoud protocol={protocol} /></InklapbareSectie>
+        <InklapbareSectie className={s} id="ib.quarantaine" icon={ShieldAlert} title={t("ib.quarantaine.titel")} sub={t("ib.quarantaine.sub")}><QuarantaineInhoud protocol={protocol} onChanged={onChanged} /></InklapbareSectie>
         <InklapbareSectie className={s} id="ib.definities" icon={FileCode2} title={t("ib.def.titel")} sub={t("ib.def.sub")}><DefinitiesInhoud /></InklapbareSectie>
         <InklapbareSectie className={s} id="ib.zoekprofielen" icon={Search} title={t("ib.zoek.titel")} sub={t("ib.zoek.sub")}><ZoekprofielenInhoud /></InklapbareSectie>
         <InklapbareSectie className={s} id="ib.kosten" icon={Coins} title={t("ib.kosten.titel")} sub={t("ib.kosten.sub")}><KostenInhoud /></InklapbareSectie>

@@ -102,7 +102,9 @@ def indexer(row: dict[str, Any], *, learn: bool = False, hint: dict[str, Any] | 
     searching = (row.get("caps") or {}).get("searching") or {}
     modes = tuple(m for k, m in _MODES.items() if (searching.get(k) or {}).get("available")) or tuple(_MODES.values())
     ids = tuple(sorted({p for v in searching.values() for p in v.get("params") or [] if p.endswith("id")}))
-    if not searching and learn:
+    # een RSS-feed of definitie kent haar zoekvormen zonder verzoek: zo vraagt de planner een feed nooit om tekst
+    # (overgeslagen als skipped_scope) en een definitie alleen in de vormen die zij declareert
+    if not searching and (learn or (row.get("adapter") or row["kind"]) in ("rss", "definition")):
         modes, ids = _learn_caps(row, adapter, ctx)
     protocol = _protocol(row)
     return Indexer(

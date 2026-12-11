@@ -92,6 +92,11 @@ def init_runtime(db: Database | None = None, *, migrate: bool = True) -> Databas
             load_modules()
             connectors.ensure_rows()
             settings_registry.refresh_api_rate_limit(db)
+            from mso.features.indexer_definitions import updater
+
+            # meegeleverde open torrentdefinities direct actief in API én worker; onder de upgradelock, zodat
+            # twee processen ze nooit tegelijk laden (idempotent, een fout laat het opstarten niet vallen)
+            updater.ensure_bundled()
     except Exception:
         if own_db:
             db.close()

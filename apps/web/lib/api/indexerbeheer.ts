@@ -52,6 +52,16 @@ export interface DefinitionVersion { version: number; state: string; sha256?: st
 export interface DefinitionItem {
   id: string; register: string; trust: string; confirmed_at: string | null; stale: boolean; versions: DefinitionVersion[];
   changelog: Array<Record<string, unknown> | string>;
+  /** Uit de actieve (of nieuwste) versie. */
+  label?: string; protocol?: "torrent" | "usenet"; links?: string[]; active_version?: number | null; login_method?: string | null;
+}
+/** `POST /definitions/validate`: droog keuren zonder iets op te slaan. */
+export interface DefinitionValidateResult {
+  valid: boolean; id?: string; sha256?: string; hosts?: string[]; response?: string; fields?: string[]; reason?: string; message?: string;
+}
+/** `POST /definitions/install` (beheerder). */
+export interface DefinitionInstallResult {
+  id: string; version: number; state: string; sha256: string; protocol: "torrent" | "usenet"; label: string; links: string[];
 }
 export interface DefinitionOverview { items: DefinitionItem[]; count: number; schema_version: number | string }
 

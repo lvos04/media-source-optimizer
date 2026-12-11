@@ -11,6 +11,7 @@ import itertools
 import re
 from dataclasses import replace
 from datetime import datetime
+from urllib.parse import quote
 
 from mso.domain.release import NormalizedRelease, parse_title
 from mso.features.indexer_definitions import interpreter
@@ -127,13 +128,16 @@ class DefinitionAdapter(Adapter):
     def capabilities(self, ctx: AdapterContext) -> Capabilities:
         defn = self._bind(ctx)
         ids = sorted({p for _, params in defn.modes for p in params if p.endswith("id")})
+        # rss: een vraag zonder zoekterm geeft de nieuwste releases (RSS-volgen van Sonarr/Radarr, readiness)
         return Capabilities(tuple(mode for mode, _ in defn.modes), tuple(ids),
-                            tuple(sorted({cat for _, cat in defn.categories})))
+                            tuple(sorted({cat for _, cat in defn.categories})), rss=True)
 
     # Health
     def health(self, ctx: AdapterContext) -> HealthResult:
-        found = self.parse(self.search(ctx, SearchQuery(limit=1)))
-        return HealthResult("ok", f"Definitie {self._bind().label}: {len(found)} resultaten gelezen")
+        """Eén vraag zonder zoekterm. Een geldig antwoord zonder resultaten is geen storing (een zoek-API kan een
+        term verwachten); een fout van de bron, een challenge of een onleesbaar antwoord wel (``EngineError``)."""
+        found = self.parse(self.rss(ctx, [], 1))
+        return HealthResult("ok", f"Definitie {self._bind().label}: bron antwoordt, {len(found)} resultaten gelezen")
 
     # Search
     def search(self, ctx: AdapterContext, query: SearchQuery) -> RawPage:
@@ -143,6 +147,10 @@ class DefinitionAdapter(Adapter):
         scoped = replace(ctx, allowed_hosts=hosts)  # ook de ophaallaag weigert elke andere host
         result = scoped.fetch(url, params=params, auth=self.authenticate(scoped))
         return RawPage(ctx.source_id, result.body, result.content_type, result.status)
+
+    # RSS
+    def rss(self, ctx: AdapterContext, cats: list[int], limit: int) -> RawPage:
+        return self.search(ctx, SearchQuery(categories=tuple(cats), limit=limit))
 
     # Parsing
     def parse(self, raw: RawPage) -> list[NormalizedRelease]:
@@ -173,6 +181,10 @@ class DefinitionAdapter(Adapter):
         infohash = row.get("infohash", "").lower() if _HASH.fullmatch(row.get("infohash", "")) else None
         if not (download or magnet or infohash):
             return None  # geen link, een link naar een andere host, of een uitvoerbaar schema
+        title = "".join(c for c in row["title"] if c.isprintable())[:500]
+        if not download and not magnet and infohash and defn.protocol == "torrent":
+            # een API die alleen de infohash geeft: de standaard-magnet, zodat downloaden altijd kan
+            magnet = f"magnet:?xt=urn:btih:{infohash}&dn={quote(title, safe='')}"
         details = interpreter.own_url(row["details"], self._base, self._hosts) if row.get("details") else None
         when = None
         if row.get("date"):
@@ -181,9 +193,8 @@ class DefinitionAdapter(Adapter):
             except ValueError:
                 when = None
         native = [row["category"]] if row.get("category") else []
-        title = "".join(c for c in row["title"] if c.isprintable())[:500]
         identity = infohash or download or magnet
-        return EngineRelease(
+        release = EngineRelease(
             protocol=defn.protocol, source_id=source_id, origin="direct",
             title=title, parsed=parse_title(title),
             guid=hashlib.sha256(f"{defn.id}\n{identity}".encode()).hexdigest()[:40],
@@ -196,6 +207,9 @@ class DefinitionAdapter(Adapter):
             adapter=self.name, definition_version=defn.label, native_categories=native, access_class=self._access,
             download_kind="magnet" if not download else ("nzb" if defn.protocol == "usenet" else "torrent"),
             match_basis="titel")
+        if magnet:
+            release.extra["magnet"] = magnet  # zoals de andere adapters: de feeds tonen de magnet ernaast
+        return release
 
     # Category Mapping
     def map_categories(self, native: list[str]) -> list[int]:

@@ -13,13 +13,20 @@ from fastapi import HTTPException
 from mso import jobs, state
 from mso import settings_registry as sr
 from mso.domain import outcomes
-from mso.features.discovery import api, catalog, inbox, workflow
+from mso.features.discovery import api, bundled, catalog, inbox, workflow
 from mso.features.indexers import registry
 from mso.vault import get_vault
 
 PROV = {"source": "eigen/voorbeeld", "version": "1", "retrieved": "2026-12-01", "license": "MIT",
         "sha256": "a" * 64, "modified": False}
 BASE = "/api/v1/discovery"
+
+
+@pytest.fixture(autouse=True)
+def alleen_voorbeelden(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Deze proeven gaan over de voorbeeldcatalogus en tellen haar regels; de echte open torrentbronnen uit
+    ``bundled.OPEN_TORRENTS`` hebben hun eigen proef (``test_torrent_without_prowlarr.py``)."""
+    monkeypatch.setattr(catalog, "BUNDLED", {**catalog.BUNDLED, "entries": bundled.EXAMPLES})
 
 
 def regel(cid: str = "open-nzb", **kw: Any) -> dict[str, Any]:

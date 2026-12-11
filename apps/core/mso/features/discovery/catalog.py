@@ -12,7 +12,7 @@ from collections import Counter
 from datetime import date
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from mso.audit import audit
 from mso.db import Database, get_db, jsonb
@@ -77,6 +77,31 @@ class Entry(_Strict):
     scopes: list[Literal["normal", "anime"]] = Field(default_factory=list)
     access: Access = Field(default_factory=Access)
     provenance: Provenance = Field(default_factory=Provenance)
+    # adapter ``definition``: welke gekeurde definitie; http_json/http_xml/html: de veldtoewijzing. Beide worden bij
+    # het aanmaken door ``registry.save`` opnieuw gekeurd.
+    definition_id: str | None = Field(None, pattern=r"^[a-z0-9][a-z0-9-]{0,39}$")
+    mapping: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def _fits_adapter(self) -> Entry:
+        if (self.adapter == "definition") != bool(self.definition_id):
+            raise ValueError("definition_id hoort bij (en alleen bij) de adapter definition")
+        if self.mapping is not None and (self.adapter not in ("http_json", "http_xml")
+                                         or len(json.dumps(self.mapping)) > 20_000):
+            raise ValueError("mapping hoort alleen bij http_json of http_xml (hooguit 20 kB)")
+        return self
+
+
+def kind_for(e: dict[str, Any]) -> str:
+    """De protocolfamilie in ``direct_indexers.kind`` (spotweb, torznab = torrent, newznab = usenet); welke adapter
+    de bron bevraagt, staat apart in ``adapter``."""
+    return "spotweb" if e["adapter"] == "spotweb" else "torznab" if e["protocol"] == "torrent" else "newznab"
+
+
+def setup_of(e: dict[str, Any]) -> dict[str, Any]:
+    """``definition_id`` en ``mapping`` van een opgeslagen catalogusregel (bewaard in ``access``: geen migratie)."""
+    access = e.get("access") or {}
+    return {k: access[k] for k in ("definition_id", "mapping") if access.get(k) is not None}
 
 
 class CatalogFile(_Strict):
@@ -129,7 +154,8 @@ def store(doc: CatalogFile, *, trust: str, actor: str, db: Database | None = Non
                 "access_class=EXCLUDED.access_class, class_reason=EXCLUDED.class_reason, present=true, "
                 "updated_at=now()",
                 (e.id, doc.catalog, trust, doc.version, e.label, e.adapter, e.protocol, e.url.strip().rstrip("/"),
-                 e.api_path, e.languages, list(e.categories), list(e.scopes), jsonb(data["access"]),
+                 e.api_path, e.languages, list(e.categories), list(e.scopes),
+                 jsonb({**data["access"], **{k: data[k] for k in ("definition_id", "mapping") if data[k] is not None}}),
                  jsonb(data["provenance"]), cls, reason))
             conn.execute("INSERT INTO discovery_state(catalog_id) VALUES (%s) ON CONFLICT DO NOTHING", (e.id,))
             classes[cls] += 1

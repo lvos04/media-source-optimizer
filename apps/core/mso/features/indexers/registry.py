@@ -77,6 +77,7 @@ def public_view(row: dict[str, Any]) -> dict[str, Any]:
         "timeout_s": row["timeout_s"],
         "adapter": adapter_of(row),
         "definition_id": row.get("definition_id"),
+        "mapping": mapping_of(row),
         "access_class": row.get("access_class") or DEFAULT_CLASS,
         "status": row["status"],
         "last_error": row["last_error"],
@@ -136,9 +137,10 @@ def mapping_of(row: dict[str, Any]) -> dict[str, Any] | None:
     return (row.get("caps") or {}).get("mapping")
 
 
-def _check_engine_fields(values: dict[str, Any], existing: dict[str, Any] | None) -> dict[str, Any]:
+def check_setup(values: dict[str, Any], existing: dict[str, Any] | None) -> dict[str, Any]:
     """Keurt ``access_class``, ``adapter``, ``definition_id`` en ``mapping`` tegen de rij zoals zij wordt. Geeft de
-    (genormaliseerde) veldtoewijzing terug onder ``mapping`` als die is meegegeven. ``ValueError`` bij een weigering."""
+    (genormaliseerde) veldtoewijzing terug onder ``mapping`` als die is meegegeven. ``ValueError`` bij een weigering.
+    Ook los te gebruiken voor een proef vóór het opslaan (de knop 'Testen'): er wordt niets opgeslagen."""
     if existing is not None and all(values.get(k) is None for k in
                                     ("kind", "access_class", "adapter", "definition_id", "mapping")):
         return {}  # een gewone wijziging (aan/uit, label, quotum) keurt de inrichting niet opnieuw
@@ -202,7 +204,7 @@ def save(
         "definition_id",
     ]
     existing = get_row(slug)
-    engine = _check_engine_fields(values, existing)
+    engine = check_setup(values, existing)
     if existing is None:
         data = {c: values[c] for c in cols if c in values and values[c] is not None}
         data.setdefault("access_class", DEFAULT_CLASS)  # nooit de kolomstandaard K7 (audit N5, B2)

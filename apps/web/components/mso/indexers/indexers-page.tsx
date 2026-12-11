@@ -55,7 +55,7 @@ export function IndexersPage({ protocol }: { protocol: Protocol }) {
             reason={staleReason ?? (ready && avgRel === null ? t("idx.kpi.noReliability", { n: num(measured.length) }) : undefined)} />
           <KpiCard label={t("idx.kpi.private")} icon={Lock} loading={list.loading} value={num(items.filter((i) => i.private).length)} unavailable={!ready} reason={staleReason} />
         </div>
-        <IndexerBeheer protocol={protocol} items={items} prowlarrConfigured={Boolean(list.data?.prowlarr_configured)} />
+        <IndexerBeheer protocol={protocol} items={items} prowlarrConfigured={Boolean(list.data?.prowlarr_configured)} onChanged={list.reload} />
         <Card className="span-12" title={t("idx.list")} sub={t("idx.listSub")} flush>
           <ResourceView resource={list} endpoint="GET /api/v1/indexers" isEmpty={(d) => d.items.filter((i) => !i.is_mso).length === 0}
             empty={<StateView kind="empty" title={t("idx.empty.title")} body={t("idx.empty.body")}

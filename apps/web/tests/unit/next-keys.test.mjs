@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -101,6 +101,37 @@ test("overschrijft een onleesbare of ongeldige bestaande sleutel niet", () => {
   writeFileSync(file, "beschadigd");
   expect(() => prepareManifests(nextDir, dataDir, runtime)).toThrow(/Ongeldige websleutel/);
   expect(read(file)).toBe("beschadigd");
+});
+
+test("zet een ruimer aangemaakte sleutelmap en runtimemap recht op 0700", () => {
+  removeBuildKeys(bundle, runtime);
+  const web = path.join(dataDir, "web");
+  mkdirSync(web);
+  mkdirSync(runtime);
+  chmodSync(web, 0o777); // zoals een overgeërfde ZFS-ACL of umask 000 het achterlaat
+  chmodSync(runtime, 0o755);
+  const key = prepareManifests(nextDir, dataDir, runtime);
+  expect([web, runtime].map((dir) => statSync(dir).mode & 0o7777)).toEqual([0o700, 0o700]);
+  expect(statSync(path.join(web, "server-actions.key")).mode & 0o7777).toBe(0o600);
+  expect(read(path.join(web, "server-actions.key"))).toBe(key);
+});
+
+test("volgt geen symlink voor de sleutelmap of de sleutel", () => {
+  removeBuildKeys(bundle, runtime);
+  const elders = path.join(work, "elders");
+  mkdirSync(elders, { mode: 0o755 });
+  symlinkSync(elders, path.join(dataDir, "web"));
+  expect(() => prepareManifests(nextDir, dataDir, runtime)).toThrow(/privé/);
+  expect(statSync(elders).mode & 0o7777).toBe(0o755);
+  expect(existsSync(path.join(elders, "server-actions.key"))).toBe(false);
+
+  rmSync(path.join(dataDir, "web"));
+  mkdirSync(path.join(dataDir, "web"));
+  const geheim = path.join(work, "geheim");
+  writeFileSync(geheim, randomBytes(32).toString("base64"), { mode: 0o644 });
+  symlinkSync(geheim, path.join(dataDir, "web/server-actions.key"));
+  expect(() => prepareManifests(nextDir, dataDir, runtime)).toThrow(/ELOOP/);
+  expect(statSync(geheim).mode & 0o7777).toBe(0o644);
 });
 
 test("gelijktijdige eerste starts op dezelfde appmap gebruiken dezelfde sleutel", async () => {

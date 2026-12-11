@@ -2,6 +2,28 @@
 
 Alle noemenswaardige wijzigingen. Versies volgen SemVer; databaseschema-versies staan in `docs/MIGRATION.md`.
 
+## [1.7.1] — in voorbereiding
+
+### Herstel: webinterface start op een TrueNAS-dataset met overgeërfde ACL
+Op een ZFS-dataset met het Apps-preset (overgeërfde NFSv4-ACL) kregen `/appdata/web` en de websleutel ruimere
+modebits dan gevraagd; de webinterface weigerde dan te starten met "De map voor de websleutels moet privé zijn".
+
+- **Alles-in-één-bewaker (`deploy/allinone/supervisor.py`):** `web` is een beheerde map. Bij een start als root
+  wordt `/appdata/web` aangemaakt, eigendom van 568:568 en modus 0700; een bestaande `server-actions.key` blijft
+  behouden en krijgt 568:568 en 0600. Symlinks worden nergens gevolgd: de rechtenstap gebeurt via een
+  bestandsdescriptor met `O_NOFOLLOW`, en de eigenaarwissel slaat symlinks over (ook voor de andere beheerde mappen).
+  Lukt de rechtenstap niet, dan volgt een melding in het log; API en worker blijven draaien.
+- **Web (`apps/web/next-keys.mjs`):** de sleutelmap en de runtimemap worden na het aanmaken via een
+  bestandsdescriptor (`O_NOFOLLOW`) op 0700 gezet; een nieuwe sleutel krijgt na aanmaken expliciet 0600 vóór
+  publicatie. De foutmelding bij een bestaande sleutel met verkeerde rechten noemt nu het pad, de modus en de eigenaar.
+- **Overgeërfde NFSv4-ACL-regels zelf** worden niet verwijderd: de modebits worden strikt gezet, extra ACL-regels
+  op de dataset blijven de keuze van de beheerder.
+- **Alles-in-één-proef:** het pad zonder openstaande migraties geldt voor een gepubliceerde image met het schema van
+  de kandidaat die niet nieuwer is dan de kandidaat (1.7.0 → 1.7.1).
+- **Installatiemanifest en installatiedocs** blijven op de gepubliceerde 1.7.0 met haar registerdigest tot de
+  1.7.1-release haar digest in `digests.json` heeft vastgelegd.
+- Niet gevalideerd op een echte NAS; alleen lokale tests (modebits, symlinks, eigenaarwissel gesimuleerd).
+
 ## [1.7.0] — 2026-12-10
 
 ### Volledige, autonome vervanging van Prowlarr

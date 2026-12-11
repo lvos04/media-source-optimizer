@@ -683,10 +683,10 @@ def published_image_upgrade(tmp: Path, version: str, image: str, schema: int,
                 assert_backup_before_migration(container_logs(), archive["file"], pending[0])
                 backup_detail = "handmatige back-up en archief vooraf"
             else:
-                # Alleen de gepubliceerde image van de kandidaatversie zelf heeft geen openstaande migraties.
-                assert version == candidate_version and info["schema_version"] == schema, (
-                    "de verwachte migraties ontbreken"
-                )
+                # Alleen een gepubliceerde image met het schema van de kandidaat (zoals 1.7.0 voor 1.7.1) heeft geen
+                # openstaande migraties; die mag niet nieuwer zijn dan de kandidaat.
+                bron, doel = (tuple(map(int, v.split("."))) for v in (version, candidate_version))
+                assert bron <= doel and info["schema_version"] == schema, "de verwachte migraties ontbreken"
                 assert not archives and manual in backups, "onverwacht migratiearchief of ontbrekende oude back-up"
                 assert "back-up vóór upgrade: niet nodig (geen openstaande migraties)" in container_logs(), (
                     "de opstart bevestigde het pad zonder openstaande migraties niet"

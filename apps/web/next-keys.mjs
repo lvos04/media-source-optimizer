@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
-  closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync, readFileSync,
+  closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync,
   renameSync, unlinkSync, writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -14,11 +14,24 @@ export const manifests = [
 ];
 export const jsPrefix = "self.__RSC_SERVER_MANIFEST=";
 
+const privateError = "De map voor de websleutels moet privé zijn en eigendom van de webgebruiker.";
+
 function privateDirectory(dir) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const st = lstatSync(dir);
-  if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077) !== 0) {
-    throw new Error("De map voor de websleutels moet privé zijn en eigendom van de webgebruiker.");
+  // Umask of een overgeërfde ZFS-ACL (TrueNAS Apps) geeft ruimere modebits: zet ze via de fd recht, zonder symlink.
+  let fd;
+  try {
+    fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+  } catch (error) {
+    if (error.code === "ELOOP" || error.code === "ENOTDIR") throw new Error(privateError);
+    throw error;
+  }
+  try {
+    if (fstatSync(fd).uid === process.getuid()) fchmodSync(fd, 0o700);
+    const st = fstatSync(fd);
+    if (st.uid !== process.getuid() || (st.mode & 0o077) !== 0) throw new Error(privateError);
+  } finally {
+    closeSync(fd);
   }
 }
 
@@ -27,7 +40,8 @@ function readKey(file) {
   try {
     const st = fstatSync(fd);
     if (!st.isFile() || st.uid !== process.getuid() || (st.mode & 0o7777) !== 0o600 || st.size !== 44) {
-      throw new Error("Ongeldige websleutel of bestandsrechten. Verwacht een eigen bestand met modus 0600.");
+      throw new Error(`Ongeldige websleutel of bestandsrechten in ${file} (modus ${(st.mode & 0o7777).toString(8)}, `
+        + `eigenaar ${st.uid}). Verwacht een eigen bestand met modus 0600; de alles-in-één-bewaker zet dit bij een herstart recht.`);
     }
     const encoded = readFileSync(fd, "utf8");
     const key = Buffer.from(encoded, "base64");
@@ -52,12 +66,16 @@ function installationKey(dataDir) {
 
   // Publiceer pas na de volledige schrijf. Twee gelijktijdige starts gebruiken de winnaar.
   const candidate = path.join(dir, `.${randomUUID()}.key`);
-  writeFileSync(candidate, randomBytes(32).toString("base64"), { flag: "wx", mode: 0o600, flush: true });
+  const fd = openSync(candidate, "wx", 0o600); // O_EXCL: volgt nooit een symlink
   try {
+    fchmodSync(fd, 0o600); // een overgeërfde ACL kan de aanmaakmodus verruimen
+    writeFileSync(fd, randomBytes(32).toString("base64"));
+    fsyncSync(fd);
     linkSync(candidate, file);
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   } finally {
+    closeSync(fd);
     unlinkSync(candidate);
   }
   return readKey(file);

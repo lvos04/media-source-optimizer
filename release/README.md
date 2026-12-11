@@ -13,7 +13,7 @@ de push naar het register. De web-image bevat geen Python-applicatie.
 ## Publiceren op GitHub
 
 Zet uitsluitend op de beoogde broncommit een nieuwe tag die exact gelijk is aan `v` gevolgd door
-`release/VERSION`. Voor deze kandidaat is dat `v1.7.0`. De workflow **release**
+`release/VERSION`. Voor deze kandidaat is dat `v1.7.1`. De workflow **release**
 (`.github/workflows/release.yaml`) test de software en de upgrade vóór publicatie. De gewone GitHub-CI draait bij branchwijzigingen en pull requests. Een bestaande GitHub Release, bezette imagetag of onduidelijk registerantwoord blokkeert
 de publicatie. Bij een onderbroken push kunnen enkele tags al bestaan. Controleer dan welke images en
 digests bevestigd zijn en gebruik voor een nieuwe bouw een nieuw versienummer. Verplaats geen oude git-tag.

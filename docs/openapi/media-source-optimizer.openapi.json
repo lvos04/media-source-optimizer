@@ -4603,7 +4603,7 @@
  },
  "info": {
   "title": "Media Source Optimizer",
-  "version": "1.7.0"
+  "version": "1.7.1"
  },
  "openapi": "3.1.0",
  "paths": {

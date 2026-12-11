@@ -22,6 +22,7 @@ import os
 import pwd
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import threading
@@ -79,12 +80,12 @@ def prepare_dirs(*, database_only: bool = False) -> None:
     if not DATA.exists():
         raise StartupError(f"{DATA} bestaat niet. Koppel een host-map (dataset) aan {DATA} in de app-instellingen.")
     root = os.getuid() == 0
-    managed = {"postgres"} if database_only else {"postgres", "secrets", "backups", "work", "logs"}
+    managed = {"postgres"} if database_only else {"postgres", "secrets", "web", "backups", "work", "logs"}
     if root:
         # first start or wrong owner: make 568 the owner of everything we manage (never of anything else)
         for path in [
             DATA,
-            *[p for p in DATA.iterdir() if p.name in managed],
+            *[p for p in DATA.iterdir() if p.name in managed and not p.is_symlink()],  # root volgt nooit een symlink
         ]:
             st = path.stat()
             if database_only and path == DATA:
@@ -102,12 +103,12 @@ def prepare_dirs(*, database_only: bool = False) -> None:
                             os.lchown(name, UID, GID)
                         except OSError:
                             pass
-    folders = (PGDATA,) if database_only else (PGDATA, DATA / "secrets", DATA / "backups", WORK)
+    folders = (PGDATA,) if database_only else (PGDATA, DATA / "secrets", DATA / "web", DATA / "backups", WORK)
     for sub in folders:
         try:
             sub.mkdir(parents=True, exist_ok=True)
-            if root and (sub.stat().st_uid, sub.stat().st_gid) != (UID, GID):
-                os.chown(sub, UID, GID)
+            if root and (sub.lstat().st_uid, sub.lstat().st_gid) != (UID, GID):
+                os.lchown(sub, UID, GID)
         except PermissionError as exc:
             raise StartupError(
                 f"geen schrijfrechten op {sub}. Geef gebruiker {UID} (apps) schrijfrechten op de dataset, "
@@ -126,6 +127,7 @@ def prepare_dirs(*, database_only: bool = False) -> None:
         os.chown(SOCKET_DIR, UID, GID)
     if database_only:
         return
+    secure_web_keys(root)
     # final writability probe as the runtime user
     probe = subprocess.run(
         [
@@ -141,6 +143,38 @@ def prepare_dirs(*, database_only: bool = False) -> None:
         raise StartupError(
             f"gebruiker {UID} kan niet schrijven in {DATA}. Pas de rechten van de dataset aan (Apps-gebruiker)."
         )
+
+
+def secure_web_keys(root: bool) -> None:
+    """Websleutelmap 0700 en bestaande sleutel 0600, zonder ooit een symlink te volgen.
+
+    Een TrueNAS-dataset met overgeërfde NFSv4-ACL (Apps-preset) geeft nieuwe mappen en bestanden ruimere
+    modebits dan gevraagd; next-keys.mjs weigert dan te starten. Een fout raakt alleen de webinterface:
+    die weigert dan zelf met een melding, API en worker blijven draaien."""
+    web = DATA / "web"
+    try:
+        fd = os.open(web, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as exc:
+        log(f"LET OP: {web} niet beveiligd ({exc.strerror}); geen symlink of ander bestandstype gebruiken")
+        return
+    try:
+        os.fchmod(fd, 0o700)
+        try:
+            key = os.open("server-actions.key", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd)
+        except FileNotFoundError:
+            return
+        try:
+            if not stat.S_ISREG(os.fstat(key).st_mode):
+                raise OSError(0, "geen gewoon bestand")
+            if root:
+                os.fchown(key, UID, GID)
+            os.fchmod(key, 0o600)
+        finally:
+            os.close(key)
+    except OSError as exc:
+        log(f"LET OP: rechten in {web} niet rechtgezet ({exc.strerror}); de webinterface start dan niet")
+    finally:
+        os.close(fd)
 
 
 # ------------------------------------------------------------------ processes
